@@ -51,7 +51,8 @@ jobs:
 
       - name: Configure pmbootstrap
         run: |
-          mkdir -p ~/.config
+          mkdir -p ~/.config ~/.local/var/pmbootstrap
+          echo "9" > ~/.local/var/pmbootstrap/version
           printf '%s\n' \
             "[pmbootstrap]" \
             "aports = $HOME/pmaports" \
