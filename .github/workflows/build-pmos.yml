@@ -41,14 +41,14 @@ jobs:
 
       - name: Install pmbootstrap
         run: |
-          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git ~/pmbootstrap
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git ~/pmbootstrap
           sudo ln -s ~/pmbootstrap/pmbootstrap.py /usr/local/bin/pmbootstrap
           pmbootstrap --version
 
       - name: Clone pmaports (shallow)
         run: |
           mkdir -p ~/.local/var/pmbootstrap/cache_git
-          git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmaports.git ~/.local/var/pmbootstrap/cache_git/pmaports
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmaports.git ~/.local/var/pmbootstrap/cache_git/pmaports
 
       - name: Configure pmbootstrap
         run: |
