@@ -96,7 +96,7 @@ jobs:
             cp -L "$LK2ND_PATH" ~/release/lk2nd.img
           fi
 
-          xz -T0 -6 ~/release/qcom-msm89x7.img
+          xz -T0 -9 ~/release/qcom-msm89x7.img
           ls -lh ~/release
 
       - name: Upload build artifacts
