@@ -52,4 +52,48 @@ jobs:
       - name: Configure pmbootstrap
         run: |
           mkdir -p ~/.config
-          cat <<EOF > ~/.config/pmbootstrap_v3.cfg
+          printf '%s\n' \
+            "[pmbootstrap]" \
+            "aports = $HOME/pmaports" \
+            "device = qcom-msm89x7" \
+            "extra_packages = ${{ github.event.inputs.extra_packages }}" \
+            "hostname = moto-g5s" \
+            "jobs = $(nproc)" \
+            "kernel = stable" \
+            "nonfree_firmware = True" \
+            "nonfree_userland = False" \
+            "ssh_keys = False" \
+            "timezone = UTC" \
+            "ui = ${{ github.event.inputs.ui }}" \
+            "ui_extras = False" \
+            "user = ${{ github.event.inputs.username }}" \
+            "work = $HOME/.local/var/pmbootstrap" \
+            > ~/.config/pmbootstrap_v3.cfg
+
+      - name: Build postmarketOS image
+        run: |
+          yes "${{ github.event.inputs.password }}" | pmbootstrap -y install --no-fde
+
+      - name: Export and compress images
+        run: |
+          mkdir -p ~/output
+          pmbootstrap export ~/output
+          mkdir -p ~/release
+          cp -L ~/output/qcom-msm89x7.img ~/release/qcom-msm89x7.img
+
+          if [ -e ~/output/lk2nd.img ]; then
+            cp -L ~/output/lk2nd.img ~/release/lk2nd.img
+          else
+            LK2ND_PATH=$(find ~/.local/var/pmbootstrap/chroot_rootfs_qcom-msm89x7/boot -name "*lk2nd*.img" | head -n 1)
+            cp -L "$LK2ND_PATH" ~/release/lk2nd.img
+          fi
+
+          xz -T0 -6 ~/release/qcom-msm89x7.img
+          ls -lh ~/release
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pmos-moto-g5s-${{ github.event.inputs.ui }}
+          path: ~/release/*
+          retention-days: 7
