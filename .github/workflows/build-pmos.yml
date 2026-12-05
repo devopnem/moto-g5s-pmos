@@ -25,9 +25,9 @@ on:
         default: "147147"
         type: string
       extra_packages:
-        description: "Extra packages (comma-separated, optional)"
+        description: "Extra packages (comma-separated, editable)"
         required: false
-        default: ""
+        default: "htop,nano,curl,wget,powertop,usbutils,iw,tmux,epiphany,mpv,dtc,i2c-tools,evtest,libgpiod,alsa-utils,v4l-utils,qmi-utils"
         type: string
 
 jobs:
@@ -79,11 +79,9 @@ jobs:
         run: |
           mkdir -p ~/output
           pmbootstrap export ~/output
-          # Copy actual files instead of symlinks
           mkdir -p ~/release
           cp -L ~/output/qcom-msm89x7.img ~/release/qcom-msm89x7.img
 
-          # Locate lk2nd.img from export or rootfs chroot
           if [ -e ~/output/lk2nd.img ]; then
             cp -L ~/output/lk2nd.img ~/release/lk2nd.img
           else
@@ -91,7 +89,6 @@ jobs:
             cp -L "$LK2ND_PATH" ~/release/lk2nd.img
           fi
 
-          # Compress the rootfs image to minimize download size
           xz -T0 -6 ~/release/qcom-msm89x7.img
           ls -lh ~/release
 
