@@ -1,0 +1,72 @@
+From 07b2b31fb512b52a36a96db6298163e714253989 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Tue, 8 Dec 2026 14:23:47 +0100
+Subject: [PATCH 1/5] arm64: dts: qcom: msm8937-motorola-montana: add LTR-559
+ light sensor
+
+The Moto G5S has a Lite-On LTR-559 ambient light and proximity sensor on
+BLSP1 I2C2 at address 0x23. Its interrupt is wired to GPIO46 as an
+active-low input, and it is powered from PM8937 L10 with L6 as the I/O
+supply.
+
+The proximity near level is 800, matching the downstream ltr,ps-threshold
+of 0x320. With the property absent the driver keeps the threshold at zero
+and iio-sensor-proxy reports HasProximity=false.
+
+Tested on motorola-montana: the sensor probes as iio:device2/ltr559, both
+supplies resolve (waiting_for_supplier is 0), and proximity works:
+ProximityNear is true with the sensor covered and false when uncovered
+(raw 1641 -> 38). The ambient light channel stays at 0 lx even at maximum
+gain with a torch aimed at the sensor, while the proximity detector
+responds to the same light, which points at the ALS aperture or
+photodiode of this unit rather than the DT change.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ .../dts/qcom/msm8937-motorola-montana.dts     | 23 +++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+index 8ca48323f..14b5b714a 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
++++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+@@ -159,6 +159,22 @@ &bam_dmux_dma {
+ &blsp1_i2c2 {
+ 	status = "okay";
+ 
++	light-sensor@23 {
++		compatible = "liteon,ltr559";
++		reg = <0x23>;
++
++		interrupt-parent = <&tlmm>;
++		interrupts = <46 IRQ_TYPE_EDGE_FALLING>;
++
++		pinctrl-0 = <&ltr559_int_default>;
++		pinctrl-names = "default";
++
++		vdd-supply = <&pm8937_l10>;
++		vddio-supply = <&pm8937_l6>;
++
++		proximity-near-level = <800>;
++	};
++
+ 	cs35l35: audio-codec@40 {
+ 		compatible = "cirrus,cs35l35";
+ 		reg = <0x40>;
+@@ -644,6 +660,13 @@ gpio_keys_default: gpio-keys-default-state {
+ 		bias-pull-up;
+ 	};
+ 
++	ltr559_int_default: ltr559-int-default-state {
++		pins = "gpio46";
++		function = "gpio";
++		drive-strength = <6>;
++		bias-pull-up;
++	};
++
+ 	panel_default: panel-default-state {
+ 		pins = "gpio60";
+ 		function = "gpio";
+-- 
+2.56.1
+

@@ -1,0 +1,49 @@
+From f270fa547c9ea1b6acbf1a9ef4a35fac9f4fed62 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Tue, 8 Dec 2026 14:24:38 +0100
+Subject: [PATCH 3/5] arm64: dts: qcom: msm8937-motorola-montana: wire up flash
+ LED supplies
+
+The PMI8950 flash controller is powered from VPH_PWR. Describe the flash
+and torch boost supplies on the controller node so that the driver does
+not fall back to the dummy regulator.
+
+Both LED nodes use the white flash function, so the second LED failed to
+register under the already taken "white:flash" name. Give it a function
+enumerator to keep both LEDs, registered as "white:flash" and
+"white:flash-1".
+
+Tested on motorola-montana: both LEDs appear under /sys/class/leds with
+working brightness control, and no regulator or name collision warnings
+are logged.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+index a0b92ec16..5742ddc6c 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
++++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+@@ -386,6 +386,9 @@ &pmi8950_fg {
+ &pmi8950_flash {
+ 	#address-cells = <1>;
+ 	#size-cells = <0>;
++
++	flash-boost-supply = <&vph_pwr>;
++	torch-boost-supply = <&vph_pwr>;
+ 	status = "okay";
+ 
+ 	led@0 {
+@@ -401,6 +404,7 @@ led@1 {
+ 		reg = <1>;
+ 		function = LED_FUNCTION_FLASH;
+ 		color = <LED_COLOR_ID_WHITE>;
++		function-enumerator = <1>;
+ 		led-max-microamp = <200000>;
+ 		flash-max-microamp = <1000000>;
+ 		flash-max-timeout-us = <1280000>;
+-- 
+2.56.1
+

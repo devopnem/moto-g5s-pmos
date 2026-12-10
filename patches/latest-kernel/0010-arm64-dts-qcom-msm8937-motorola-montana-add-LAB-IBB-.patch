@@ -1,0 +1,202 @@
+From 18f9d9b0b01c0a5c8a85073f7e26f8aa611868ca Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Tue, 8 Dec 2026 14:25:43 +0100
+Subject: [PATCH 4/5] arm64: dts: qcom: msm8937-motorola-montana: add LAB/IBB
+ panel supplies
+
+The display panel needs the PMI8950 LAB and IBB rails for VSP and VSN.
+Describe both regulators with the downstream voltages (4.6-6.0 V), 800 us
+LAB soft start and the 32 kohm IBB discharge resistor, then wire them to
+the panel.
+
+The generated Montana panel drivers did not request any supplies, so add
+the vsp/vsn bulk regulators and enable them around prepare/unprepare.
+
+Tested on motorola-montana: unblanking the panel enables both rails
+(1 user, 5.5 V) and blanking disables them again, with no display errors.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ .../dts/qcom/msm8937-motorola-montana.dts     | 17 ++++++++++++++
+ .../panel-motorola-montana-nt35596-inx.c      | 22 +++++++++++++++++++
+ .../panel-motorola-montana-r63350-tianma.c    | 22 +++++++++++++++++++
+ 3 files changed, 61 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+index 5742ddc6c..086624a81 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
++++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+@@ -298,6 +298,20 @@ &gps_mem {
+ 	status = "okay";
+ };
+ 
++&ibb {
++	regulator-min-microvolt = <4600000>;
++	regulator-max-microvolt = <6000000>;
++	regulator-boot-on;
++	qcom,discharge-resistor-kohms = <32>;
++};
++
++&lab {
++	regulator-min-microvolt = <4600000>;
++	regulator-max-microvolt = <6000000>;
++	regulator-boot-on;
++	qcom,soft-start-us = <800>;
++};
++
+ &lpass_codec{
+ 	status = "okay";
+ };
+@@ -316,6 +330,9 @@ panel@0 {
+ 		compatible = "motorola,montana-panel";
+ 		reg = <0>;
+ 
++		vsp-supply = <&lab>;
++		vsn-supply = <&ibb>;
++
+ 		reset-gpios = <&tlmm 60 GPIO_ACTIVE_LOW>;
+ 		backlight = <&pmi8950_wled>;
+ 
+diff --git a/drivers/gpu/drm/panel/msm89x7-generated/panel-motorola-montana-nt35596-inx.c b/drivers/gpu/drm/panel/msm89x7-generated/panel-motorola-montana-nt35596-inx.c
+index 8e1f8d3a0..42ae006d4 100644
+--- a/drivers/gpu/drm/panel/msm89x7-generated/panel-motorola-montana-nt35596-inx.c
++++ b/drivers/gpu/drm/panel/msm89x7-generated/panel-motorola-montana-nt35596-inx.c
+@@ -7,6 +7,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
++#include <linux/regulator/consumer.h>
+ 
+ #include <video/mipi_display.h>
+ 
+@@ -18,9 +19,15 @@
+ struct inx_521_v0 {
+ 	struct drm_panel panel;
+ 	struct mipi_dsi_device *dsi;
++	struct regulator_bulk_data *supplies;
+ 	struct gpio_desc *reset_gpio;
+ };
+ 
++static const struct regulator_bulk_data inx_521_v0_supplies[] = {
++	{ .supply = "vsp" },
++	{ .supply = "vsn" },
++};
++
+ static inline struct inx_521_v0 *to_inx_521_v0(struct drm_panel *panel)
+ {
+ 	return container_of_const(panel, struct inx_521_v0, panel);
+@@ -81,12 +88,19 @@ static int inx_521_v0_prepare(struct drm_panel *panel)
+ 	struct device *dev = &ctx->dsi->dev;
+ 	int ret;
+ 
++	ret = regulator_bulk_enable(ARRAY_SIZE(inx_521_v0_supplies), ctx->supplies);
++	if (ret < 0) {
++		dev_err(dev, "Failed to enable regulators: %d\n", ret);
++		return ret;
++	}
++
+ 	inx_521_v0_reset(ctx);
+ 
+ 	ret = inx_521_v0_on(ctx);
+ 	if (ret < 0) {
+ 		dev_err(dev, "Failed to initialize panel: %d\n", ret);
+ 		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++		regulator_bulk_disable(ARRAY_SIZE(inx_521_v0_supplies), ctx->supplies);
+ 		return ret;
+ 	}
+ 
+@@ -104,6 +118,7 @@ static int inx_521_v0_unprepare(struct drm_panel *panel)
+ 		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
+ 
+ 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	regulator_bulk_disable(ARRAY_SIZE(inx_521_v0_supplies), ctx->supplies);
+ 
+ 	return 0;
+ }
+@@ -147,6 +162,13 @@ static int inx_521_v0_probe(struct mipi_dsi_device *dsi)
+ 	if (IS_ERR(ctx))
+ 		return PTR_ERR(ctx);
+ 
++	ret = devm_regulator_bulk_get_const(dev,
++					    ARRAY_SIZE(inx_521_v0_supplies),
++					    inx_521_v0_supplies,
++					    &ctx->supplies);
++	if (ret < 0)
++		return ret;
++
+ 	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ctx->reset_gpio))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
+diff --git a/drivers/gpu/drm/panel/msm89x7-generated/panel-motorola-montana-r63350-tianma.c b/drivers/gpu/drm/panel/msm89x7-generated/panel-motorola-montana-r63350-tianma.c
+index db796c503..126f73bba 100644
+--- a/drivers/gpu/drm/panel/msm89x7-generated/panel-motorola-montana-r63350-tianma.c
++++ b/drivers/gpu/drm/panel/msm89x7-generated/panel-motorola-montana-r63350-tianma.c
+@@ -7,6 +7,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
++#include <linux/regulator/consumer.h>
+ 
+ #include <video/mipi_display.h>
+ 
+@@ -18,9 +19,15 @@
+ struct tianma_521_v0 {
+ 	struct drm_panel panel;
+ 	struct mipi_dsi_device *dsi;
++	struct regulator_bulk_data *supplies;
+ 	struct gpio_desc *reset_gpio;
+ };
+ 
++static const struct regulator_bulk_data tianma_521_v0_supplies[] = {
++	{ .supply = "vsp" },
++	{ .supply = "vsn" },
++};
++
+ static inline struct tianma_521_v0 *to_tianma_521_v0(struct drm_panel *panel)
+ {
+ 	return container_of_const(panel, struct tianma_521_v0, panel);
+@@ -87,12 +94,19 @@ static int tianma_521_v0_prepare(struct drm_panel *panel)
+ 	struct device *dev = &ctx->dsi->dev;
+ 	int ret;
+ 
++	ret = regulator_bulk_enable(ARRAY_SIZE(tianma_521_v0_supplies), ctx->supplies);
++	if (ret < 0) {
++		dev_err(dev, "Failed to enable regulators: %d\n", ret);
++		return ret;
++	}
++
+ 	tianma_521_v0_reset(ctx);
+ 
+ 	ret = tianma_521_v0_on(ctx);
+ 	if (ret < 0) {
+ 		dev_err(dev, "Failed to initialize panel: %d\n", ret);
+ 		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++		regulator_bulk_disable(ARRAY_SIZE(tianma_521_v0_supplies), ctx->supplies);
+ 		return ret;
+ 	}
+ 
+@@ -110,6 +124,7 @@ static int tianma_521_v0_unprepare(struct drm_panel *panel)
+ 		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
+ 
+ 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	regulator_bulk_disable(ARRAY_SIZE(tianma_521_v0_supplies), ctx->supplies);
+ 
+ 	return 0;
+ }
+@@ -153,6 +168,13 @@ static int tianma_521_v0_probe(struct mipi_dsi_device *dsi)
+ 	if (IS_ERR(ctx))
+ 		return PTR_ERR(ctx);
+ 
++	ret = devm_regulator_bulk_get_const(dev,
++					    ARRAY_SIZE(tianma_521_v0_supplies),
++					    tianma_521_v0_supplies,
++					    &ctx->supplies);
++	if (ret < 0)
++		return ret;
++
+ 	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ctx->reset_gpio))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
+-- 
+2.56.1
+

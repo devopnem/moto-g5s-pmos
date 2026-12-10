@@ -1,0 +1,67 @@
+From 5c88ee8ec9f45dde1ed3e77acd29c1c8acf0482d Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Tue, 8 Dec 2026 14:24:14 +0100
+Subject: [PATCH 2/5] arm64: dts: qcom: msm8937-motorola-montana: enable PN547
+ NFC
+
+The Moto G5S has an NXP PN547 NFC controller on BLSP2 I2C1 at address
+0x28. GPIO9 is a level-high interrupt, GPIO93 is the enable line and
+GPIO130 requests a firmware download.
+
+Enable the bus and describe the controller so that the nxp-nci-i2c
+driver binds.
+
+Tested on motorola-montana: the driver binds at 2-0028, an nfc0 rfkill
+device is created and probe logs no errors.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ .../dts/qcom/msm8937-motorola-montana.dts     | 25 +++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+index 14b5b714a..a0b92ec16 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
++++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+@@ -216,6 +216,24 @@ touchscreen@20 {
+ 	};
+ };
+ 
++&blsp2_i2c1 {
++	status = "okay";
++
++	nfc@28 {
++		compatible = "nxp,pn547", "nxp,nxp-nci-i2c";
++		reg = <0x28>;
++
++		interrupt-parent = <&tlmm>;
++		interrupts = <9 IRQ_TYPE_LEVEL_HIGH>;
++
++		enable-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
++		firmware-gpios = <&tlmm 130 GPIO_ACTIVE_HIGH>;
++
++		pinctrl-0 = <&nfc_default>;
++		pinctrl-names = "default";
++	};
++};
++
+ &camss {
+ 	vdda-supply = <&pm8937_l2>;
+ 	status = "okay";
+@@ -667,6 +685,13 @@ ltr559_int_default: ltr559-int-default-state {
+ 		bias-pull-up;
+ 	};
+ 
++	nfc_default: nfc-default-state {
++		pins = "gpio9", "gpio93", "gpio130";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
+ 	panel_default: panel-default-state {
+ 		pins = "gpio60";
+ 		function = "gpio";
+-- 
+2.56.1
+
