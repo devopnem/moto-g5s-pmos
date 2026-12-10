@@ -130,7 +130,7 @@ jobs:
           cd ~/kernel-src && git init -q && git add -A && \
             git -c user.name=ci -c user.email=ci@localhost commit -qm base
           set +e
-          ./scripts/check-patches.sh ~/kernel-src "$GITHUB_WORKSPACE/patches/latest-kernel" \
+          "$GITHUB_WORKSPACE/scripts/check-patches.sh" ~/kernel-src "$GITHUB_WORKSPACE/patches/latest-kernel" \
             ~/patch-report.txt
           STATUS=$?
           set -e
@@ -162,7 +162,7 @@ jobs:
       - name: Rewrite pmaports kernel APKBUILD for latest mainline
         run: |
           LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
-          python3 ./scripts/prepare-apkbuild.py \
+          python3 "$GITHUB_WORKSPACE/scripts/prepare-apkbuild.py" \
             "$LINUX_DIR/APKBUILD" \
             "$KERNEL_TARBALL" \
             "${{ steps.kernel.outputs.version }}" \
