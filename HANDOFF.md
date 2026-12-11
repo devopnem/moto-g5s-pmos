@@ -79,19 +79,30 @@ Repo: `devopnem/moto-g5s-pmos` (local: this working directory).
     written against fork DTS), `0020` (PSCI idle; fork `msm8937.dtsi` deps)
   - ALREADY-UPSTREAM (1): `0019` cpuidle-psci → **delete from queue** per
     lifecycle (not yet done).
-- **Mainline remake (`0b3ed35`, pushed):** workflow now builds **latest
-  mainline = torvalds master HEAD** (not kernel.org stable; manual inputs
-  `latest`/`latest-tag`/literal ref), plus pmbootstrap caches + `--lax` (§5).
-  **Verification run 48754195516** (push of `0b3ed35`): resolve → fetch/
-  derive-versions → cache-restore (cold miss) → patch-check → olddefconfig →
-  APKBUILD-rewrite all **passed**; compile in progress at time of writing.
-  First run is cold (~50 min, populates caches); repeat runs should reuse
-  cached chroots/ccache — compare step timings before optimizing further.
-- **Expected device-test impact of skipped patches:** display likely FAIL
-  (no R63350 driver `0001/0002`, no LAB/IBB `0024`); modem partial (`0005`–`0008`
-  applied, montana modem-enable `0017` skipped); audio partial (`0012`–`0014`
-  applied, `0011`/`0018` skipped); sensors/NFC/LED/PSCI-idle likely FAIL
-  (`0020`–`0023` skipped).
+- **Mainline remake (`0b3ed35`): SUCCESS — run 48754195516** (~40m, cold
+  cache) on torvalds master `b3b75d4f18c4fe2f2be3cb718095483d46330808`
+  (**7.4.0-rc6**, pkgver `7.4.0`). Artifact
+  `montana-kernel-mainline-b3b75d4f18c4-48754195516-UNVERIFIED`
+  (51,171,769 B): `linux-postmarketos-qcom-msm89x7-7.4.0-r1.apk` (40M, sha256
+  `5a8a51f65a5a6addb31336de49ef710642612a9e96dce64ac7bd856742f73c97`),
+  `vmlinuz`, montana DTB (same sha as stable build), `BUILD_INFO.txt`,
+  `patch-check.log`, `SHA256SUMS`.
+  **Patch results vs master: 17 APPLIES** (`0001`/`0002` R63350 now apply —
+  they failed on stable 7.3.8), `0012`–`0016`, `0025`, `0026`, `0003`–`0010`;
+  FAIL (8): `0011`, `0017`, `0018`, `0020`–`0024`; ALREADY-UPSTREAM: `0019`.
+  Caches populated (ccache_x86_64 628M, chroot_native 976M, cache_distfiles
+  263M, cache_apk_x86_64 288M — note cache save tars `chroot_native/proc`
+  mount contents with harmless warnings; save step still succeeds).
+  Repeat runs should be faster via cache + `--lax`; compare step timings
+  before optimizing further. (Local `gh run watch` died on a transient
+  api.github.com connection error during this run — the run itself was fine;
+  always confirm with `gh run view`.)
+- **Expected device-test impact of skipped patches (master build):** R63350
+  panel driver now included (`0001/0002` apply on master) but LAB/IBB supply
+  patch `0024` still skipped → display may fail for missing panel supplies;
+  modem partial (`0005`–`0008` applied, montana modem-enable `0017` skipped);
+  audio partial (`0012`–`0014` applied, `0011`/`0018` skipped);
+  sensors/NFC/LED/PSCI-idle likely FAIL (`0020`–`0023` skipped).
 
 ## 5. Kernel-only workflow — how it works
 
