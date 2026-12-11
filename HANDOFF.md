@@ -79,11 +79,14 @@ Repo: `devopnem/moto-g5s-pmos` (local: this working directory).
     written against fork DTS), `0020` (PSCI idle; fork `msm8937.dtsi` deps)
   - ALREADY-UPSTREAM (1): `0019` cpuidle-psci → **delete from queue** per
     lifecycle (not yet done).
-- **This change (pending verification run — see run id in commit / `gh run list`):**
-  workflow remade to build **latest mainline = torvalds master HEAD**
-  (not kernel.org stable; manual inputs `latest`/`latest-tag`/literal ref),
-  plus pmbootstrap caches + `--lax` for speed (§5). First run is cold
-  (~50 min); repeat runs should reuse cached chroots/ccache.
+- **Mainline remake (`0b3ed35`, pushed):** workflow now builds **latest
+  mainline = torvalds master HEAD** (not kernel.org stable; manual inputs
+  `latest`/`latest-tag`/literal ref), plus pmbootstrap caches + `--lax` (§5).
+  **Verification run 48754195516** (push of `0b3ed35`): resolve → fetch/
+  derive-versions → cache-restore (cold miss) → patch-check → olddefconfig →
+  APKBUILD-rewrite all **passed**; compile in progress at time of writing.
+  First run is cold (~50 min, populates caches); repeat runs should reuse
+  cached chroots/ccache — compare step timings before optimizing further.
 - **Expected device-test impact of skipped patches:** display likely FAIL
   (no R63350 driver `0001/0002`, no LAB/IBB `0024`); modem partial (`0005`–`0008`
   applied, montana modem-enable `0017` skipped); audio partial (`0012`–`0014`
