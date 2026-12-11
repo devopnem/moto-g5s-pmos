@@ -1,0 +1,116 @@
+From 07942cb53abad8fd18c2974b9afc7f0b943c6330 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Wed, 9 Dec 2026 16:31:47 +0100
+Subject: [PATCH 1/2] dt-bindings: display: panel: Add Renesas R63350-based
+ panels
+
+Add a binding for panels based on the Renesas R63350 MIPI-DSI LCD
+DDIC used in 1080p video-mode panels, including the 5.2-inch Tianma
+panel in the Motorola Moto G5S (whose exact Tianma module model
+number is undocumented).
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ .../display/panel/renesas,r63350.yaml         | 73 +++++++++++++++++++
+ MAINTAINERS                                   |  5 ++
+ 2 files changed, 78 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/display/panel/renesas,r63350.yaml
+
+diff --git a/Documentation/devicetree/bindings/display/panel/renesas,r63350.yaml b/Documentation/devicetree/bindings/display/panel/renesas,r63350.yaml
+new file mode 100644
+index 000000000..aedcf3620
+--- /dev/null
++++ b/Documentation/devicetree/bindings/display/panel/renesas,r63350.yaml
+@@ -0,0 +1,73 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/display/panel/renesas,r63350.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Renesas R63350 based MIPI-DSI panels
++
++maintainers:
++  - Devon Openheim <devopenm@proton.me>
++
++description:
++  The Renesas R63350 is a MIPI-DSI LCD DDIC used in 1080p video-mode
++  panels, including the 5.2-inch Tianma panel in the Motorola Moto G5S
++  (whose exact Tianma module model number is undocumented).
++
++allOf:
++  - $ref: panel-common.yaml#
++
++properties:
++  compatible:
++    enum:
++      - motorola,montana-r63350-tianma
++
++  reg:
++    maxItems: 1
++
++  vddio-supply:
++    description: Regulator for the 1.8V I/O logic supply.
++
++  vsp-supply:
++    description: Regulator for the positive analog supply (AVDD).
++
++  vsn-supply:
++    description: Regulator for the negative analog supply (AVEE).
++
++required:
++  - compatible
++  - reg
++  - vddio-supply
++  - vsp-supply
++  - vsn-supply
++  - reset-gpios
++  - backlight
++  - port
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    dsi {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        panel@0 {
++            compatible = "motorola,montana-r63350-tianma";
++            reg = <0>;
++
++            vddio-supply = <&vddio_1v8>;
++            vsp-supply = <&lab>;
++            vsn-supply = <&ibb>;
++            reset-gpios = <&tlmm 60 GPIO_ACTIVE_LOW>;
++            backlight = <&pmi8950_wled>;
++
++            port {
++                panel_in: endpoint {
++                    remote-endpoint = <&mdss_dsi0_out>;
++                };
++            };
++        };
++    };
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 2f49dfb82..2c38ad8dc 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -8656,6 +8656,11 @@ S:	Maintained
+ F:	Documentation/devicetree/bindings/display/panel/raydium,rm69220.yaml
+ F:	drivers/gpu/drm/panel/panel-raydium-rm69220.c
+ 
++DRM DRIVER FOR RENESAS R63350 PANELS
++M:	Devon Openheim <devopenm@proton.me>
++S:	Maintained
++F:	Documentation/devicetree/bindings/display/panel/renesas,r63350.yaml
++
+ DRM DRIVER FOR SAMSUNG DB7430 PANELS
+ M:	Linus Walleij <linusw@kernel.org>
+ S:	Maintained
+-- 
+2.56.1
+

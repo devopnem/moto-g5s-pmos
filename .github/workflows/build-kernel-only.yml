@@ -1,0 +1,299 @@
+name: Build Mainline Kernel Only (montana)
+
+# Builds ONLY the linux-postmarketos-qcom-msm89x7 kernel APK on the latest
+# torvalds/linux release, applying patches/latest-kernel/ (see its README.md
+# for the known fork-vs-mainline gaps). This is the kernel-APK counterpart of
+# build-latest-kernel.yml (which builds a full pmOS image): use this to get a
+# testable .apk + montana DTB + vmlinuz for on-device testing without
+# flashing a whole image. Artifacts are named -UNVERIFIED: CI proves patches
+# apply and code compiles, not that it boots.
+#
+# Triggered on push to main when the patch queue / scripts / this file change,
+# so pushing a new patch queue starts a build automatically. On push there
+# are no workflow_dispatch inputs, so kernel_version defaults to the latest
+# stable and patch_mode defaults to "report" (skip patches that don't apply
+# and build anyway — strict would just fail pre-flight on the known gaps).
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_version:
+        description: "Kernel: 'auto' = latest stable from kernel.org, or X.Y.Z / vX.Y-rcN"
+        required: false
+        default: "auto"
+        type: string
+      patch_mode:
+        description: "strict = fail if any patch doesn't apply; report = skip failing patches and build anyway"
+        required: false
+        default: "report"
+        type: choice
+        options:
+          - strict
+          - report
+      patches_check_only:
+        description: "Only check which patches apply / are upstreamed (skip compile)"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+    paths:
+      - "patches/latest-kernel/**"
+      - "scripts/check-patches.sh"
+      - "scripts/prepare-apkbuild.py"
+      - ".github/workflows/build-kernel-only.yml"
+
+concurrency:
+  group: kernel-only-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-latest
+    # Kernel compile in a pmbootstrap chroot can take a while; 6h is the GHA max.
+    timeout-minutes: 360
+    env:
+      KERNEL_PKG: linux-postmarketos-qcom-msm89x7
+      # pmbootstrap device codename (NOT motorola-montana): qcom-msm89x7 is
+      # the pmaports device whose kernel package ships the montana DTB.
+      DEVICE_CODENAME: qcom-msm89x7
+      ARCH: aarch64
+      PATCH_DIR: patches/latest-kernel
+
+    steps:
+      - name: Checkout moto-g5s-pmos
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Resolve kernel version and effective patch mode
+        id: kernel
+        env:
+          KERNEL_VERSION: ${{ inputs.kernel_version }}
+        run: |
+          # On push, inputs are empty: fall back to auto / report.
+          PATCH_MODE="${{ inputs.patch_mode }}"
+          if [ -z "$PATCH_MODE" ]; then PATCH_MODE="report"; fi
+          if [ -z "$KERNEL_VERSION" ] || [ "$KERNEL_VERSION" = "auto" ]; then
+            KERNEL_VERSION=$(curl -fsSL https://www.kernel.org/releases.json \
+              | jq -r '[.releases[] | select(.moniker=="stable")][0].version')
+          fi
+          VERSION="${KERNEL_VERSION#v}"
+          MAJOR="${VERSION%%.*}"
+          case "$VERSION" in
+            *rc*|*-*)
+              # Pre-release/tag: use the GitHub torvalds/linux archive.
+              URL="https://github.com/torvalds/linux/archive/v${VERSION}.tar.gz"
+              ;;
+            *)
+              if ! echo "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+                echo "::error::kernel_version '$KERNEL_VERSION' is neither auto, X.Y.Z, nor vX.Y-rcN"
+                exit 1
+              fi
+              URL="https://cdn.kernel.org/pub/linux/kernel/v${MAJOR}.x/linux-${VERSION}.tar.xz"
+              ;;
+          esac
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "patch_mode=$PATCH_MODE" >> "$GITHUB_OUTPUT"
+          echo "Mainline kernel: $VERSION ($URL), patch_mode=$PATCH_MODE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cache kernel tarball
+        uses: actions/cache@v4
+        with:
+          path: ~/kernel-cache
+          key: kernel-tarball-${{ steps.kernel.outputs.version }}
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git python3 python3-pip qemu-user-binfmt binfmt-support \
+            multipath-tools openssl xz-utils clang lld llvm jq shellcheck bison flex
+
+      - name: Fetch and extract kernel (cached tarball, no full git clone)
+        run: |
+          mkdir -p ~/kernel-cache ~/kernel-src
+          TARBALL=$(basename "${{ steps.kernel.outputs.url }}")
+          if [ ! -f ~/kernel-cache/"$TARBALL" ]; then
+            curl -fL -o ~/kernel-cache/"$TARBALL" "${{ steps.kernel.outputs.url }}"
+          fi
+          tar -xf ~/kernel-cache/"$TARBALL" -C ~/kernel-src --strip-components=1
+          echo "KERNEL_TARBALL=$HOME/kernel-cache/$TARBALL" >> "$GITHUB_ENV"
+          ls ~/kernel-src/Makefile && head -4 ~/kernel-src/Makefile
+
+      - name: Clone pmaports and pmbootstrap (shallow)
+        run: |
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmaports.git ~/pmaports
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git ~/pmbootstrap
+          sudo ln -s ~/pmbootstrap/pmbootstrap.py /usr/local/bin/pmbootstrap
+          pmbootstrap --version
+
+      # check-patches.sh <kernel_src> <patch_dir> <report_file>: it applies
+      # patches sequentially against the (git-committed) pristine tree, so
+      # later patches see earlier ones — same order abuild will use.
+      - name: Pre-flight patch check against mainline
+        id: patches
+        continue-on-error: ${{ steps.kernel.outputs.patch_mode == 'report' }}
+        run: |
+          cd ~/kernel-src && git init -q && git add -A && \
+            git -c user.name=ci -c user.email=ci@localhost commit -qm base
+          set +e
+          "$GITHUB_WORKSPACE/scripts/check-patches.sh" ~/kernel-src "$GITHUB_WORKSPACE/$PATCH_DIR" \
+            ~/patch-report.txt
+          STATUS=$?
+          set -e
+          cat ~/patch-report.txt
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Kernel patch pre-flight — ${{ steps.kernel.outputs.version }} (mode: ${{ steps.kernel.outputs.patch_mode }})"
+            echo '```'
+            cat ~/patch-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cp ~/patch-report.txt patch-check.log
+          # strict: any FAIL stops here. ALREADY-UPSTREAM is not a failure:
+          # delete that patch from patches/latest-kernel/ and re-run.
+          if [ "${{ steps.kernel.outputs.patch_mode }}" = "strict" ] && [ "$STATUS" -ne 0 ]; then
+            echo "::error::Patch pre-flight failed in strict mode. See patch report above."
+            exit 1
+          fi
+
+      - name: Stop early on patch-check-only run
+        if: github.event_name == 'workflow_dispatch' && inputs.patches_check_only == true
+        run: echo "Patch check completed; skipping kernel compilation."
+
+      - name: Refresh pmaports kernel config against new kernel
+        if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        run: |
+          # The 7.1.3 config is the starting point; olddefconfig drops renamed/
+          # removed symbols and defaults new ones. Review the diff in the log.
+          LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
+          cp "$LINUX_DIR"/config-*.aarch64 ~/kernel-src/.config
+          make -C ~/kernel-src ARCH=arm64 LLVM=1 olddefconfig
+          cp ~/kernel-src/.config "$LINUX_DIR"/config-postmarketos-qcom-msm89x7.aarch64
+
+      # prepare-apkbuild.py <apkbuild> <kernel_tarball> <kernel_version>
+      #                     <tarball_url> <patch_src_dir> <applicable_file>
+      # (positional; <applicable_file> is check-patches.sh's report + ".applicable")
+      - name: Rewrite pmaports kernel APKBUILD for latest mainline
+        if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        run: |
+          LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
+          python3 "$GITHUB_WORKSPACE/scripts/prepare-apkbuild.py" \
+            "$LINUX_DIR/APKBUILD" \
+            "$KERNEL_TARBALL" \
+            "${{ steps.kernel.outputs.version }}" \
+            "${{ steps.kernel.outputs.url }}" \
+            "$GITHUB_WORKSPACE/$PATCH_DIR" \
+            ~/patch-report.txt.applicable
+          bash -n "$LINUX_DIR/APKBUILD"
+
+      - name: Configure pmbootstrap
+        if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        run: |
+          mkdir -p ~/.config ~/.local/var/pmbootstrap
+          WORK_VER=$(PYTHONPATH="$HOME/pmbootstrap" python3 -c "import pmb.config; print(pmb.config.work_version)")
+          echo "$WORK_VER" > ~/.local/var/pmbootstrap/version
+          printf '%s\n' \
+            "[pmbootstrap]" \
+            "aports = $HOME/pmaports" \
+            "device = $DEVICE_CODENAME" \
+            "extra_packages = " \
+            "hostname = moto-g5s" \
+            "jobs = $(nproc)" \
+            "nonfree_firmware = True" \
+            "nonfree_userland = False" \
+            "ssh_keys = False" \
+            "timezone = UTC" \
+            "ui = console" \
+            "ui_extras = False" \
+            "user = user" \
+            "work = $HOME/.local/var/pmbootstrap" \
+            > ~/.config/pmbootstrap_v3.cfg
+          cat ~/.config/pmbootstrap_v3.cfg
+
+      # Kernel APK only — no rootfs image (pmbootstrap install would build one).
+      - name: Build kernel APK only
+        if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        run: |
+          pmbootstrap build --arch="$ARCH" --force "$KERNEL_PKG"
+
+      - name: Show pmbootstrap log on failure
+        if: failure() && (github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true)
+        run: |
+          tail -n 100 ~/.local/var/pmbootstrap/log.txt || true
+
+      - name: Collect kernel APK, verify contents, and manifest
+        if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        run: |
+          mkdir -p out/extracted
+          PKG_DIR="$HOME/.local/var/pmbootstrap/packages"
+
+          APK_PATH=$(find "$PKG_DIR" -type f -name "${KERNEL_PKG}-*.apk" | sort | tail -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: Built kernel APK not found under $PKG_DIR"
+            exit 1
+          fi
+
+          cp -v "$APK_PATH" out/
+          APK_BASENAME=$(basename "$APK_PATH")
+
+          # The APK must carry vmlinuz, the montana DTB and lib/modules/<ver>/ —
+          # the on-device test plan aborts if any of those is missing, so fail
+          # here instead of uploading a useless artifact. (--ignore-zeros:
+          # an .apk is two concatenated tarballs, control + data; plain
+          # tar -tzf only lists the first.)
+          tar --ignore-zeros -tzf "$APK_PATH" > apk-contents.txt
+          cat apk-contents.txt | head -n 50
+          grep -qE '(^|/)boot/vmlinuz' apk-contents.txt \
+            || { echo "::error::APK has no boot/vmlinuz"; exit 1; }
+          grep -q 'montana.*\.dtb' apk-contents.txt \
+            || { echo "::error::APK has no montana DTB (montana DTS patch probably skipped in report mode)"; exit 1; }
+          grep -qE '(^|/)lib/modules/[^/]+/' apk-contents.txt \
+            || { echo "::error::APK has no lib/modules/<version>/"; exit 1; }
+
+          # Extract vmlinuz and montana DTB for quick fastboot DTB-only tests
+          tar --ignore-zeros -xzf "$APK_PATH" -C out/extracted 2>/dev/null || true
+          find out/extracted -name 'vmlinuz*' -exec cp -v {} out/ \;
+          find out/extracted -name '*montana*.dtb' -exec cp -v {} out/ \;
+          rm -rf out/extracted
+
+          {
+            echo "kernel_ref=v${{ steps.kernel.outputs.version }}"
+            echo "kernel_version=${{ steps.kernel.outputs.version }}"
+            echo "patch_mode=${{ steps.kernel.outputs.patch_mode }}"
+            echo "apk_file=$APK_BASENAME"
+            echo "commit=${{ github.sha }}"
+            echo "patches_included:"
+            cat ~/patch-report.txt.applicable || true
+            echo "patch_check:"
+            cat ~/patch-report.txt || true
+          } > out/BUILD_INFO.txt
+
+          cp ~/patch-report.txt out/patch-check.log
+          (cd out && ls -1 | grep -v '^SHA256SUMS$' | xargs sha256sum > SHA256SUMS)
+          cat out/SHA256SUMS
+          ls -lh out/
+
+      - name: Upload kernel artifact
+        if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: montana-kernel-${{ steps.kernel.outputs.version }}-${{ github.run_id }}-UNVERIFIED
+          path: out/
+          retention-days: 14
+
+      - name: Upload patch-check-only artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.patches_check_only == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: montana-kernel-patch-check-${{ steps.kernel.outputs.version }}-${{ github.run_id }}
+          path: patch-check.log
+          retention-days: 14

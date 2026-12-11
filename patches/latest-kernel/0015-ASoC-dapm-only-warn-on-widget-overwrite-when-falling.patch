@@ -1,0 +1,92 @@
+From 37b67ec7d6edda43a3be39cc80e73b3ba1baa4cf Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Wed, 9 Dec 2026 16:05:47 +0100
+Subject: [PATCH] ASoC: dapm: only warn on widget overwrite when falling back
+
+snd_soc_dapm_add_route() searches all card widgets, preferring a
+widget in the current dapm context (wsink/wsource) and keeping a
+tentative match from another context (wtsink/wtsource) only as a
+fallback.
+
+Previously, sink_ref and source_ref were incremented on every name
+match, including when a local-context widget superseded a tentative
+foreign match, and only skipped if the other endpoint had already
+been found and hit break. This produced order-dependent
+false-positive "ASoC: sink/source widget ... overwritten" warnings
+whenever two components legitimately shared widget names (for
+example PDM_RX1 and ADC1 across msm8916-wcd-analog and
+msm8916-wcd-digital).
+
+Only track wtsink/wtsource and their reference counts for non-local
+DAPM contexts, and emit the overwrite warning after the loop only
+when no local-context match is found and the fallback widget was
+overwritten (sink_ref > 1 / source_ref > 1).
+
+Fixes: 411db2ab7df3 ("ASoC: dapm: Add warnings for widget overwrite when adding route")
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ sound/soc/soc-dapm.c | 30 ++++++++++++++++--------------
+ 1 file changed, 16 insertions(+), 14 deletions(-)
+
+diff --git a/sound/soc/soc-dapm.c b/sound/soc/soc-dapm.c
+index ce2e92d4d..bb6b3655e 100644
+--- a/sound/soc/soc-dapm.c
++++ b/sound/soc/soc-dapm.c
+@@ -3169,38 +3169,40 @@ static int snd_soc_dapm_add_route(struct snd_soc_dapm_context *dapm,
+ 	 */
+ 	for_each_card_widgets(dapm->card, w) {
+ 		if (!wsink && !(strcmp(w->name, sink))) {
+-			wtsink = w;
+ 			if (w->dapm == dapm) {
+ 				wsink = w;
+ 				if (wsource)
+ 					break;
++			} else {
++				wtsink = w;
++				sink_ref++;
+ 			}
+-			sink_ref++;
+-			if (sink_ref > 1)
+-				dev_warn(dev,
+-					"ASoC: sink widget %s overwritten\n",
+-					w->name);
+ 			continue;
+ 		}
+ 		if (!wsource && !(strcmp(w->name, source))) {
+-			wtsource = w;
+ 			if (w->dapm == dapm) {
+ 				wsource = w;
+ 				if (wsink)
+ 					break;
++			} else {
++				wtsource = w;
++				source_ref++;
+ 			}
+-			source_ref++;
+-			if (source_ref > 1)
+-				dev_warn(dev,
+-					"ASoC: source widget %s overwritten\n",
+-					w->name);
+ 		}
+ 	}
+ 	/* use widget from another DAPM context if not found from this */
+-	if (!wsink)
++	if (!wsink) {
++		if (sink_ref > 1)
++			dev_warn(dev, "ASoC: sink widget %s overwritten\n",
++				 wtsink->name);
+ 		wsink = wtsink;
+-	if (!wsource)
++	}
++	if (!wsource) {
++		if (source_ref > 1)
++			dev_warn(dev, "ASoC: source widget %s overwritten\n",
++				 wtsource->name);
+ 		wsource = wtsource;
++	}
+ 
+ 	ret = -ENODEV;
+ 	if (!wsource)
+-- 
+2.56.1
+

@@ -1,0 +1,50 @@
+From 94f43921c2705b61a49242bcce0a9b38b8d777bb Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Thu, 10 Dec 2026 08:48:08 +0100
+Subject: [PATCH 1/2] ASoC: qcom: apq8016_sbc: only set default MCLK on
+ internal codec
+
+apq8016_dai_init() currently calls snd_soc_component_set_sysclk()
+with DEFAULT_MCLK_RATE (9.6 MHz) on every codec DAI in the card,
+which only succeeds on the internal WCD digital codec and fails
+with -EINVAL when an external codec implementing .set_sysclk
+(such as cirrus,cs35l35) is attached. Scope the default 9.6 MHz
+MCLK configuration to "qcom,msm8916-wcd-digital-codec".
+
+Keeping snd_soc_component_set_jack() unconditional for all codec
+DAIs in the loop preserves the existing jack setup behaviour for
+both internal and external codecs.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ sound/soc/qcom/apq8016_sbc.c | 14 +++++++++-----
+ 1 file changed, 9 insertions(+), 5 deletions(-)
+
+diff --git a/sound/soc/qcom/apq8016_sbc.c b/sound/soc/qcom/apq8016_sbc.c
+index c12b699f9..74eeb77dc 100644
+--- a/sound/soc/qcom/apq8016_sbc.c
++++ b/sound/soc/qcom/apq8016_sbc.c
+@@ -130,11 +130,15 @@ static int apq8016_dai_init(struct snd_soc_pcm_runtime *rtd, int mi2s)
+ 
+ 		component = codec_dai->component;
+ 		/* Set default mclk for internal codec */
+-		rval = snd_soc_component_set_sysclk(component, 0, 0, DEFAULT_MCLK_RATE,
+-				       SND_SOC_CLOCK_IN);
+-		if (rval != 0 && rval != -ENOTSUPP) {
+-			dev_warn(card->dev, "Failed to set mclk: %d\n", rval);
+-			return rval;
++		if (of_device_is_compatible(component->dev->of_node,
++					    "qcom,msm8916-wcd-digital-codec")) {
++			rval = snd_soc_component_set_sysclk(component, 0, 0,
++							    DEFAULT_MCLK_RATE,
++							    SND_SOC_CLOCK_IN);
++			if (rval != 0 && rval != -ENOTSUPP) {
++				dev_warn(card->dev, "Failed to set mclk: %d\n", rval);
++				return rval;
++			}
+ 		}
+ 		rval = snd_soc_component_set_jack(component, &pdata->jack, NULL);
+ 		if (rval != 0 && rval != -ENOTSUPP) {
+-- 
+2.56.1
+

@@ -1,0 +1,48 @@
+From b84feeca427b04e14adb5bc2372507770c9403c3 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Fri, 11 Dec 2026 06:14:50 +0100
+Subject: [PATCH 1/3] dt-bindings: remoteproc: qcom,adsp: Add MSM8937 ADSP
+ compatible
+
+MSM8937 exposes an ADSP PAS remoteproc identical in binding
+requirements to MSM8953/MSM8996: it uses the CX power domain and
+has no QMP side-channel. Add qcom,msm8937-adsp-pil to the
+compatible enum and to both conditionals (CX power-domains and
+qcom,qmp: false).
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml b/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
+index 7e8ecae8e..813f926bc 100644
+--- a/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
++++ b/Documentation/devicetree/bindings/remoteproc/qcom,adsp.yaml
+@@ -17,6 +17,7 @@ properties:
+   compatible:
+     enum:
+       - qcom,msm8226-adsp-pil
++      - qcom,msm8937-adsp-pil
+       - qcom,msm8953-adsp-pil
+       - qcom,msm8974-adsp-pil
+       - qcom,msm8996-adsp-pil
+@@ -95,6 +96,7 @@ allOf:
+           contains:
+             enum:
+               - qcom,msm8226-adsp-pil
++              - qcom,msm8937-adsp-pil
+               - qcom,msm8953-adsp-pil
+               - qcom,msm8974-adsp-pil
+               - qcom,msm8996-adsp-pil
+@@ -153,6 +155,7 @@ allOf:
+           contains:
+             enum:
+               - qcom,msm8226-adsp-pil
++              - qcom,msm8937-adsp-pil
+               - qcom,msm8953-adsp-pil
+               - qcom,msm8974-adsp-pil
+               - qcom,msm8996-adsp-pil
+-- 
+2.56.1
+

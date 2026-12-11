@@ -1,0 +1,60 @@
+From 1c0c10705e00600b074915be10e8b0d85bc900aa Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Wed, 9 Dec 2026 12:37:06 +0100
+Subject: [PATCH] ASoC: qcom: apq8016_sbc: fix mi2s_clk_count leak on startup
+ failure
+
+msm8916_qdsp6_startup() incremented mi2s_clk_count[mi2s] before
+calling snd_soc_dai_set_sysclk() to enable LPAIF_BIT_CLK. However,
+ASoC does not call ops->shutdown() when ops->startup() returns an
+error: snd_soc_link_startup() only marks the substream as started on
+success, and the rollback path in snd_soc_link_shutdown() returns
+early when that mark is absent.
+
+As a result, a failed first enable leaves mi2s_clk_count[mi2s] leaked
+at 1. Subsequent startup() calls then increment it to 2, hit the
+"> 1" early return, and incorrectly skip enabling LPAIF_BIT_CLK.
+
+When mi2s_clk_count[mi2s] is non-zero, increment it and return early.
+Otherwise, call snd_soc_dai_set_sysclk() and increment the counter only
+after it succeeds, so a failed enable does not leak the count and a
+later startup() can retry enabling the clock.
+
+Fixes: a78a42fb48b8 ("ASoC: qcom: apq8016_sbc: Allow routing audio through QDSP6")
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ sound/soc/qcom/apq8016_sbc.c | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/sound/soc/qcom/apq8016_sbc.c b/sound/soc/qcom/apq8016_sbc.c
+index c12b699f9..44767fbae 100644
+--- a/sound/soc/qcom/apq8016_sbc.c
++++ b/sound/soc/qcom/apq8016_sbc.c
+@@ -202,13 +202,21 @@ static int msm8916_qdsp6_startup(struct snd_pcm_substream *substream)
+ 	if (mi2s < 0)
+ 		return mi2s;
+ 
+-	if (++data->mi2s_clk_count[mi2s] > 1)
++	if (data->mi2s_clk_count[mi2s]) {
++		data->mi2s_clk_count[mi2s]++;
++
+ 		return 0;
++	}
+ 
+ 	ret = snd_soc_dai_set_sysclk(cpu_dai, LPAIF_BIT_CLK, MI2S_BCLK_RATE, 0);
+-	if (ret)
++	if (ret) {
+ 		dev_err(card->dev, "Failed to enable LPAIF bit clk: %d\n", ret);
+-	return ret;
++		return ret;
++	}
++
++	data->mi2s_clk_count[mi2s]++;
++
++	return 0;
+ }
+ 
+ static void msm8916_qdsp6_shutdown(struct snd_pcm_substream *substream)
+-- 
+2.56.1
+

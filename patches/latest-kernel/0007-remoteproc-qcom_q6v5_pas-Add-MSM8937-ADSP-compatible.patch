@@ -1,0 +1,30 @@
+From 9073bd8b130ef9d0b8fc43fd2a293cfc345e086c Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Fri, 11 Dec 2026 06:14:57 +0100
+Subject: [PATCH 2/3] remoteproc: qcom_q6v5_pas: Add MSM8937 ADSP compatible
+
+MSM8937 ADSP uses the same PAS ID, SMEM crash reason, CX proxy
+power domain and firmware naming (adsp.mdt) as
+msm8996_adsp_resource, shared with MSM8953/MSM8996. Add
+qcom,msm8937-adsp-pil mapping to that resource data.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/remoteproc/qcom_q6v5_pas.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/remoteproc/qcom_q6v5_pas.c b/drivers/remoteproc/qcom_q6v5_pas.c
+index e7dfad27e..afd8126f8 100644
+--- a/drivers/remoteproc/qcom_q6v5_pas.c
++++ b/drivers/remoteproc/qcom_q6v5_pas.c
+@@ -2000,6 +2000,7 @@ static const struct of_device_id qcom_pas_of_match[] = {
+ 	{ .compatible = "qcom,milos-mpss-pas", .data = &sm8450_mpss_resource },
+ 	{ .compatible = "qcom,milos-wpss-pas", .data = &sc7280_wpss_resource },
+ 	{ .compatible = "qcom,msm8226-adsp-pil", .data = &msm8996_adsp_resource },
++	{ .compatible = "qcom,msm8937-adsp-pil", .data = &msm8996_adsp_resource },
+ 	{ .compatible = "qcom,msm8953-adsp-pil", .data = &msm8996_adsp_resource },
+ 	{ .compatible = "qcom,msm8974-adsp-pil", .data = &msm8996_adsp_resource },
+ 	{ .compatible = "qcom,msm8996-adsp-pil", .data = &msm8996_adsp_resource },
+-- 
+2.56.1
+

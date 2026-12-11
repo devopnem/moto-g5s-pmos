@@ -1,0 +1,47 @@
+From 5848f9d540db93024c70577316b47a9b3c8b3209 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Wed, 9 Dec 2026 19:43:32 +0100
+Subject: [PATCH 2/2] ASoC: cs35l35: Fix classh-bst-overide node lookup and
+ duplicate read
+
+cs35l35_handle_of_data() reads cirrus,classh-bst-overide from
+the parent device node (np) instead of the
+cirrus,classh-internal-algo child node (classh) where the
+binding documents it and where all other Class H properties
+are read from. As a result the property is never found in
+normal device trees. Read it from classh instead.
+
+Also remove the duplicate back-to-back read of
+cirrus,classh-bst-max-limit, which read and assigned the
+same property twice in a row.
+
+Fixes: 6387f866a2cc ("ASoC: Add support for Cirrus Logic CS35L35 Amplifier")
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ sound/soc/codecs/cs35l35.c | 10 +---------
+ 1 file changed, 1 insertion(+), 9 deletions(-)
+
+diff --git a/sound/soc/codecs/cs35l35.c b/sound/soc/codecs/cs35l35.c
+index 33b6bca40..00e15437b 100644
+--- a/sound/soc/codecs/cs35l35.c
++++ b/sound/soc/codecs/cs35l35.c
+@@ -1318,15 +1318,7 @@ static int cs35l35_handle_of_data(struct i2c_client *i2c_client,
+ 
+ 	if (classh_config->classh_algo_enable) {
+ 		classh_config->classh_bst_override =
+-			of_property_read_bool(np, "cirrus,classh-bst-overide");
+-
+-		ret = of_property_read_u32(classh,
+-					   "cirrus,classh-bst-max-limit",
+-					   &val32);
+-		if (ret >= 0) {
+-			val32 |= CS35L35_VALID_PDATA;
+-			classh_config->classh_bst_max_limit = val32;
+-		}
++			of_property_read_bool(classh, "cirrus,classh-bst-overide");
+ 
+ 		ret = of_property_read_u32(classh,
+ 					   "cirrus,classh-bst-max-limit",
+-- 
+2.56.1
+

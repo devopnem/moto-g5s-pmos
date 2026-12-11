@@ -1,0 +1,55 @@
+From abfd1484ad6140926df7a4cc0c0ea81f92429455 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Thu, 10 Dec 2026 08:48:14 +0100
+Subject: [PATCH 2/2] ASoC: qcom: apq8016_sbc: configure codec DAI format and
+ BCLK on QDSP6
+
+msm8916_qdsp6_dai_init() configures the QDSP6 MI2S CPU DAI as
+SND_SOC_DAIFMT_BP_FP and drives LPAIF_BIT_CLK at MI2S_BCLK_RATE
+(1.536 MHz), but never configures the corresponding codec DAIs.
+Set SND_SOC_DAIFMT_CBC_CFC | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S and
+MI2S_BCLK_RATE on each codec DAI, ignoring -ENOTSUPP for codecs
+that do not implement these callbacks.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ sound/soc/qcom/apq8016_sbc.c | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/sound/soc/qcom/apq8016_sbc.c b/sound/soc/qcom/apq8016_sbc.c
+index 74eeb77dc..611493214 100644
+--- a/sound/soc/qcom/apq8016_sbc.c
++++ b/sound/soc/qcom/apq8016_sbc.c
+@@ -189,8 +189,29 @@ static int qdsp6_dai_get_lpass_id(struct snd_soc_dai *cpu_dai)
+ static int msm8916_qdsp6_dai_init(struct snd_soc_pcm_runtime *rtd)
+ {
+ 	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
++	struct snd_soc_dai *codec_dai;
++	struct snd_soc_card *card = rtd->card;
++	int i, rval;
+ 
+ 	snd_soc_dai_set_fmt(cpu_dai, SND_SOC_DAIFMT_BP_FP);
++
++	for_each_rtd_codec_dais(rtd, i, codec_dai) {
++		rval = snd_soc_dai_set_fmt(codec_dai,
++					   SND_SOC_DAIFMT_CBC_CFC |
++					   SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_I2S);
++		if (rval != 0 && rval != -ENOTSUPP) {
++			dev_warn(card->dev, "Failed to set codec dai fmt: %d\n", rval);
++			return rval;
++		}
++
++		rval = snd_soc_dai_set_sysclk(codec_dai, 0, MI2S_BCLK_RATE,
++					      SND_SOC_CLOCK_IN);
++		if (rval != 0 && rval != -ENOTSUPP) {
++			dev_warn(card->dev, "Failed to set codec dai sysclk: %d\n", rval);
++			return rval;
++		}
++	}
++
+ 	return apq8016_dai_init(rtd, qdsp6_dai_get_lpass_id(cpu_dai));
+ }
+ 
+-- 
+2.56.1
+
