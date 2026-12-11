@@ -7,6 +7,14 @@ msm89x7-mainline v7.1.3-r1 tarball, applying only the patches listed in
 Usage:
   prepare-apkbuild.py <apkbuild> <kernel_tarball> <kernel_version>
                       <tarball_url> <patch_src_dir> <applicable_file>
+                      [builddir_top]
+
+<kernel_version> is used as pkgver (must be apk-safe: no '-'; pass the
+numeric X.Y.Z part for rc/mainline builds). [builddir_top] is the tarball's
+actual top-level directory (e.g. "linux-<full-sha>" for a GitHub torvalds
+archive of master, "linux-7.4.0-rc1" for a tag archive), read from the
+tarball itself; without it, builddir falls back to "$srcdir/linux-<version>"
+(the kernel.org release-tarball layout build-latest-kernel.yml uses).
 
 Fails loudly (exit 1) if any expected anchor in the pmaports APKBUILD has
 changed, so a pmaports format change breaks CI here instead of silently
@@ -37,6 +45,7 @@ def main() -> None:
         Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], sys.argv[4],
         Path(sys.argv[5]), Path(sys.argv[6]),
     )
+    builddir_top = sys.argv[7] if len(sys.argv) > 7 and sys.argv[7] else None
     apkbuild_dir = apkbuild_path.parent
     text = apkbuild_path.read_text()
     patches = [l.strip() for l in applicable_file.read_text().splitlines() if l.strip()]
@@ -47,7 +56,11 @@ def main() -> None:
     # for the fork's release tarball; mainline tarballs have no -rN suffix.
     text = sub_once(text, r'^pkgver=[^\n]*$', f'pkgver={version}', "pkgver")
     text = sub_once(text, r'^_tag=[^\n]*$', f'_tag="{version}"', "_tag")
-    text = sub_once(text, r'^builddir=[^\n]*$', 'builddir="$srcdir/linux-$_tag"', "builddir")
+    if builddir_top:
+        text = sub_once(text, r'^builddir=[^\n]*$',
+                        f'builddir="$srcdir/{builddir_top}"', "builddir")
+    else:
+        text = sub_once(text, r'^builddir=[^\n]*$', 'builddir="$srcdir/linux-$_tag"', "builddir")
 
     # source=: keep tarball + config lines, replace the fork patch list
     # with the applicable patches only (copied in below).
