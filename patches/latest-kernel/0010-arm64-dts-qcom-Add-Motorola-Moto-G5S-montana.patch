@@ -1,41 +1,43 @@
-From e4184838d5dc34a27019a6c2056df3d6a69163ca Mon Sep 17 00:00:00 2001
+From 078cbe149666a6d4680da35f03e955962d730bc6 Mon Sep 17 00:00:00 2001
 From: Devon Openheim <devopenm@proton.me>
-Date: Thu, 10 Dec 2026 03:32:21 +0100
-Subject: [PATCH 2/2] arm64: dts: qcom: Add Motorola Moto G5S (montana)
+Date: Sat, 12 Dec 2026 15:07:45 +0000
+Subject: [PATCH] arm64: dts: qcom: Add Motorola Moto G5S (montana)
 
-Add a minimal devicetree for the Moto G5S (montana), based on
-MSM8937. Enable the PM8937 regulators, eMMC and microSD, the
-USB peripheral controller, WLAN (WCNSS), NFC, the touch screen,
-the proximity/light sensor and volume keys.
+Add a minimal devicetree for the Motorola Moto G5S (montana), based on
+Qualcomm MSM8937. Enable the PM8937 regulators, eMMC and microSD, the
+USB controller with a gpio-usb-b-connector role switch, WCNSS Wi-Fi and
+Bluetooth, buttons, touchscreen, LTR-559 light/proximity sensor, NXP
+PN547 NFC, and bootloader framebuffer.
 
-Panel, audio and modem support depend on drivers that are not
-mainline yet and are intentionally omitted.
+Use dr_mode = "otg" alongside usb-role-switch so the ChipIdea core
+initializes both host and gadget roles for gpio-usb-b-connector role
+switching.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
  arch/arm64/boot/dts/qcom/Makefile             |   1 +
- .../dts/qcom/msm8937-motorola-montana.dts     | 409 ++++++++++++++++++
- 2 files changed, 410 insertions(+)
+ .../dts/qcom/msm8937-motorola-montana.dts     | 421 ++++++++++++++++++
+ 2 files changed, 422 insertions(+)
  create mode 100644 arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
 
 diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 88230c4e0..4876a0c04 100644
+index 88230c4..fb3718c 100644
 --- a/arch/arm64/boot/dts/qcom/Makefile
 +++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -122,6 +122,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= msm8917-xiaomi-riva.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= msm8917-xiaomi-rolex.dtb
- dtb-$(CONFIG_ARCH_QCOM)	+= msm8917-xiaomi-tiare.dtb
+@@ -124,6 +124,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= msm8917-xiaomi-tiare.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= msm8929-wingtech-wt82918hd.dtb
-+dtb-$(CONFIG_ARCH_QCOM)	+= msm8937-motorola-montana.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= msm8937-xiaomi-land.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= msm8939-asus-z00t.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= msm8937-motorola-montana.dtb
  dtb-$(CONFIG_ARCH_QCOM)	+= msm8939-huawei-kiwi.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= msm8939-longcheer-l9100.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= msm8939-samsung-a7.dtb
 diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
 new file mode 100644
-index 000000000..92bbf32fb
+index 0000000..89e611f
 --- /dev/null
 +++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
-@@ -0,0 +1,409 @@
+@@ -0,0 +1,421 @@
 +// SPDX-License-Identifier: BSD-3-Clause
 +/*
 + * Copyright (c) 2026 Devon Openheim <devopenm@proton.me>
@@ -68,11 +70,9 @@ index 000000000..92bbf32fb
 +		#size-cells = <2>;
 +		ranges;
 +
-+		stdout-path = "framebuffer0";
-+
-+		framebuffer0: framebuffer@90001000 {
++		framebuffer {
 +			compatible = "simple-framebuffer";
-+			reg = <0x0 0x90001000 0x0 (1080 * 1920 * 3)>;
++			memory-region = <&framebuffer_mem>;
 +			width = <1080>;
 +			height = <1920>;
 +			stride = <(1080 * 3)>;
@@ -86,6 +86,21 @@ index 000000000..92bbf32fb
 +				 <&gcc GCC_MDSS_PCLK0_CLK>,
 +				 <&gcc GCC_MDSS_ESC0_CLK>;
 +			power-domains = <&gcc MDSS_GDSC>;
++		};
++	};
++
++	connector {
++		compatible = "gpio-usb-b-connector", "usb-b-connector";
++		label = "micro-USB";
++		type = "micro";
++		id-gpios = <&tlmm 97 GPIO_ACTIVE_HIGH>;
++		pinctrl-0 = <&usb_id_default>;
++		pinctrl-names = "default";
++
++		port {
++			usb_con_hs: endpoint {
++				remote-endpoint = <&usb_hs_drd_sw>;
++			};
 +		};
 +	};
 +
@@ -111,27 +126,7 @@ index 000000000..92bbf32fb
 +		enable-active-high;
 +	};
 +
-+	reserved-memory {
-+		qseecom_mem: qseecom@84300000 {
-+			reg = <0x0 0x84300000 0x0 0x2000000>;
-+			no-map;
-+		};
-+
-+		memory@90001000 {
-+			reg = <0x0 0x90001000 0x0 (1080 * 1920 * 3)>;
-+			no-map;
-+		};
-+	};
-+
-+	usb_id: usb-id {
-+		compatible = "linux,extcon-usb-gpio";
-+		id-gpios = <&tlmm 97 GPIO_ACTIVE_HIGH>;
-+
-+		pinctrl-0 = <&usb_id_default>;
-+		pinctrl-names = "default";
-+	};
-+
-+	vph_pwr: vph-pwr-regulator {
++	vph_pwr: regulator-vph-pwr {
 +		compatible = "regulator-fixed";
 +		regulator-name = "vph_pwr";
 +		regulator-min-microvolt = <3700000>;
@@ -139,6 +134,19 @@ index 000000000..92bbf32fb
 +		regulator-always-on;
 +		regulator-boot-on;
 +	};
++
++	reserved-memory {
++		qseecom_mem: qseecom@84300000 {
++			reg = <0x0 0x84300000 0x0 0x2000000>;
++			no-map;
++		};
++
++		framebuffer_mem: memory@90001000 {
++			reg = <0x0 0x90001000 0x0 (1080 * 1920 * 3)>;
++			no-map;
++		};
++	};
++
 +};
 +
 +&blsp1_i2c2 {
@@ -360,13 +368,14 @@ index 000000000..92bbf32fb
 +};
 +
 +&tlmm {
++	/* Fingerprint sensor (FPC1020) SPI on BLSP1 */
 +	gpio-reserved-ranges = <0 4>;
 +
-+	gpio_keys_default: gpio-keys-default-state {
-+		pins = "gpio91";
++	nfc_default: nfc-default-state {
++		pins = "gpio9", "gpio93", "gpio130";
 +		function = "gpio";
 +		drive-strength = <2>;
-+		bias-pull-up;
++		bias-pull-down;
 +	};
 +
 +	ltr559_int_default: ltr559-int-default-state {
@@ -376,11 +385,11 @@ index 000000000..92bbf32fb
 +		bias-pull-up;
 +	};
 +
-+	nfc_default: nfc-default-state {
-+		pins = "gpio9", "gpio93", "gpio130";
++	tsp_int_rst_default: tsp-int-reset-default-state {
++		pins = "gpio64", "gpio65";
 +		function = "gpio";
 +		drive-strength = <2>;
-+		bias-pull-down;
++		bias-pull-up;
 +	};
 +
 +	sdc2_cd_default: sdc2-cd-default-state {
@@ -390,8 +399,8 @@ index 000000000..92bbf32fb
 +		bias-disable;
 +	};
 +
-+	tsp_int_rst_default: tsp-int-reset-default-state {
-+		pins = "gpio64", "gpio65";
++	gpio_keys_default: gpio-keys-default-state {
++		pins = "gpio91";
 +		function = "gpio";
 +		drive-strength = <2>;
 +		bias-pull-up;
@@ -406,10 +415,15 @@ index 000000000..92bbf32fb
 +};
 +
 +&usb {
-+	dr_mode = "peripheral";
-+	extcon = <&usb_id>;
-+
++	dr_mode = "otg";
++	usb-role-switch;
 +	status = "okay";
++
++	port {
++		usb_hs_drd_sw: endpoint {
++			remote-endpoint = <&usb_con_hs>;
++		};
++	};
 +};
 +
 +&usb_hs_phy {
@@ -446,5 +460,5 @@ index 000000000..92bbf32fb
 +	clock-frequency = <19200000>;
 +};
 -- 
-2.56.1
+2.39.5
 

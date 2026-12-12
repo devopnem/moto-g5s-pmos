@@ -1,0 +1,132 @@
+From c3606c1d0518ea1ca6f00d2131b095f0ece1cb92 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Sat, 12 Dec 2026 15:07:45 +0000
+Subject: [PATCH] arm64: dts: qcom: msm8937-motorola-montana: enable display,
+ LAB/IBB, WLED, and GPU
+
+Enable MDSS, DSI0 with the Renesas R63350 Tianma panel, PMI8950 LAB/IBB
+panel supplies, PMI8950 WLED backlight, and the Adreno GPU on Motorola
+Moto G5S (montana).
+
+Unlike the downstream fork patch, panel-renesas-r63350.c already
+manages vddio, vsp, and vsn regulators directly, so no panel driver
+hunks are required.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ .../dts/qcom/msm8937-motorola-montana.dts     | 85 +++++++++++++++++++
+ 1 file changed, 85 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+index e694de6..c8c9caa 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
++++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+@@ -176,6 +176,68 @@
+ 	};
+ };
+ 
++&gpu {
++	status = "okay";
++};
++
++&ibb {
++	regulator-min-microvolt = <4600000>;
++	regulator-max-microvolt = <6000000>;
++	regulator-over-current-protection;
++	regulator-pull-down;
++	regulator-soft-start;
++	qcom,discharge-resistor-kohms = <300>;
++};
++
++&lab {
++	regulator-min-microvolt = <4600000>;
++	regulator-max-microvolt = <6000000>;
++	regulator-over-current-protection;
++	regulator-pull-down;
++	regulator-soft-start;
++};
++
++&mdss {
++	status = "okay";
++};
++
++&mdss_dsi0 {
++	vdda-supply = <&pm8937_l2>;
++	vddio-supply = <&pm8937_l6>;
++	status = "okay";
++
++	panel@0 {
++		compatible = "motorola,montana-r63350-tianma";
++		reg = <0>;
++
++		vddio-supply = <&pm8937_l6>;
++		vsp-supply = <&lab>;
++		vsn-supply = <&ibb>;
++		reset-gpios = <&tlmm 60 GPIO_ACTIVE_LOW>;
++		backlight = <&pmi8950_wled>;
++
++		pinctrl-0 = <&mdss_dsi_default>;
++		pinctrl-1 = <&mdss_dsi_sleep>;
++		pinctrl-names = "default", "sleep";
++
++		port {
++			panel_in: endpoint {
++				remote-endpoint = <&mdss_dsi0_out>;
++			};
++		};
++	};
++};
++
++&mdss_dsi0_out {
++	data-lanes = <0 1 2 3>;
++	remote-endpoint = <&panel_in>;
++};
++
++&mdss_dsi0_phy {
++	vddio-supply = <&pm8937_l6>;
++	status = "okay";
++};
++
+ &mba_mem {
+ 	status = "okay";
+ };
+@@ -206,6 +268,15 @@
+ 	};
+ };
+ 
++&pmi8950_wled {
++	qcom,current-limit-microamp = <25000>;
++	qcom,num-strings = <3>;
++	qcom,ovp-millivolt = <29500>;
++	qcom,cabc;
++	qcom,external-pfet;
++	status = "okay";
++};
++
+ &rpm_requests {
+ 	regulators-0 {
+ 		compatible = "qcom,rpm-pm8937-regulators";
+@@ -350,6 +421,20 @@
+ };
+ 
+ &tlmm {
++	mdss_dsi_default: mdss-dsi-default-state {
++		pins = "gpio60";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
++	mdss_dsi_sleep: mdss-dsi-sleep-state {
++		pins = "gpio60";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
+ 	/* Fingerprint sensor (FPC1020) SPI on BLSP1 */
+ 	gpio-reserved-ranges = <0 4>;
+ 
+-- 
+2.39.5
+

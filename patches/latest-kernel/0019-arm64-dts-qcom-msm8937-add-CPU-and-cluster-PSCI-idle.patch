@@ -1,0 +1,215 @@
+From 3a602f177647d7cb0f79aa5e760c89736d4ac84e Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Sat, 12 Dec 2026 15:07:45 +0000
+Subject: [PATCH] arm64: dts: qcom: msm8937: add CPU and cluster PSCI idle
+ states
+
+Add PSCI CPU and cluster idle states and power domains for MSM8937.
+
+On MSM8937, cpu0 through cpu3 (reg 0x0..0x3) form the 1094 MHz
+power (little) cluster with 512 KiB L2 cache, and cpu4 through cpu7
+(reg 0x100..0x103) form the 1401 MHz performance (big) cluster with
+1 MiB L2 cache. Wire cpu_pd0..3 to cluster_pd0 (pwr) and cpu_pd4..7
+to cluster_pd1 (perf) accordingly.
+
+Set skip-suspend-mode-switch on the psci node because MSM8937 TZ
+firmware rejects PSCI_SET_SUSPEND_MODE calls for both PC and OSI
+modes with NOT_SUPPORTED (-1).
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 115 ++++++++++++++++++++++++++
+ 1 file changed, 115 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index cefedb3..cb1c9ab 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -39,6 +39,8 @@
+ 			reg = <0x0>;
+ 			device_type = "cpu";
+ 			enable-method = "psci";
++			power-domains = <&cpu_pd0>;
++			power-domain-names = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+@@ -56,6 +58,8 @@
+ 			reg = <0x1>;
+ 			device_type = "cpu";
+ 			enable-method = "psci";
++			power-domains = <&cpu_pd1>;
++			power-domain-names = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+@@ -66,6 +70,8 @@
+ 			reg = <0x2>;
+ 			device_type = "cpu";
+ 			enable-method = "psci";
++			power-domains = <&cpu_pd2>;
++			power-domain-names = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+@@ -76,6 +82,8 @@
+ 			reg = <0x3>;
+ 			device_type = "cpu";
+ 			enable-method = "psci";
++			power-domains = <&cpu_pd3>;
++			power-domain-names = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+@@ -87,6 +95,8 @@
+ 			device_type = "cpu";
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
++			power-domains = <&cpu_pd4>;
++			power-domain-names = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			#cooling-cells = <2>;
+ 
+@@ -104,6 +114,8 @@
+ 			device_type = "cpu";
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
++			power-domains = <&cpu_pd5>;
++			power-domain-names = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -114,6 +126,8 @@
+ 			device_type = "cpu";
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
++			power-domains = <&cpu_pd6>;
++			power-domain-names = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -124,6 +138,8 @@
+ 			device_type = "cpu";
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
++			power-domains = <&cpu_pd7>;
++			power-domain-names = "psci";
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -167,6 +183,46 @@
+ 				};
+ 			};
+ 		};
++
++		idle-states {
++			entry-method = "psci";
++
++			PWR_CPU_SPC: pwr-spc {
++				compatible = "arm,idle-state";
++				arm,psci-suspend-param = <0x40000003>;
++				entry-latency-us = <130>;
++				exit-latency-us = <150>;
++				min-residency-us = <2000>;
++				local-timer-stop;
++			};
++
++			PERF_CPU_SPC: perf-spc {
++				compatible = "arm,idle-state";
++				arm,psci-suspend-param = <0x40000003>;
++				entry-latency-us = <130>;
++				exit-latency-us = <150>;
++				min-residency-us = <2000>;
++				local-timer-stop;
++			};
++		};
++
++		domain-idle-states {
++			PWR_CLUSTER_GDHS: pwr-cluster-gdhs {
++				compatible = "domain-idle-state";
++				arm,psci-suspend-param = <0x41000023>;
++				entry-latency-us = <500>;
++				exit-latency-us = <500>;
++				min-residency-us = <5000>;
++			};
++
++			PERF_CLUSTER_GDHS: perf-cluster-gdhs {
++				compatible = "domain-idle-state";
++				arm,psci-suspend-param = <0x41000023>;
++				entry-latency-us = <500>;
++				exit-latency-us = <500>;
++				min-residency-us = <5000>;
++			};
++		};
+ 	};
+ 
+ 	firmware {
+@@ -326,6 +382,65 @@
+ 	psci {
+ 		compatible = "arm,psci-1.0";
+ 		method = "smc";
++		skip-suspend-mode-switch;
++
++		cpu_pd0: power-domain-cpu0 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&PWR_CPU_SPC>;
++			power-domains = <&cluster_pd0>;
++		};
++
++		cpu_pd1: power-domain-cpu1 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&PWR_CPU_SPC>;
++			power-domains = <&cluster_pd0>;
++		};
++
++		cpu_pd2: power-domain-cpu2 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&PWR_CPU_SPC>;
++			power-domains = <&cluster_pd0>;
++		};
++
++		cpu_pd3: power-domain-cpu3 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&PWR_CPU_SPC>;
++			power-domains = <&cluster_pd0>;
++		};
++
++		cpu_pd4: power-domain-cpu4 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&PERF_CPU_SPC>;
++			power-domains = <&cluster_pd1>;
++		};
++
++		cpu_pd5: power-domain-cpu5 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&PERF_CPU_SPC>;
++			power-domains = <&cluster_pd1>;
++		};
++
++		cpu_pd6: power-domain-cpu6 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&PERF_CPU_SPC>;
++			power-domains = <&cluster_pd1>;
++		};
++
++		cpu_pd7: power-domain-cpu7 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&PERF_CPU_SPC>;
++			power-domains = <&cluster_pd1>;
++		};
++
++		cluster_pd0: power-domain-cluster0 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&PWR_CLUSTER_GDHS>;
++		};
++
++		cluster_pd1: power-domain-cluster1 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&PERF_CLUSTER_GDHS>;
++		};
+ 	};
+ 
+ 	rpm: remoteproc {
+-- 
+2.39.5
+

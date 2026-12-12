@@ -1,0 +1,59 @@
+From 43f89126f2a681054428d3be252b5ce23f3ec2c8 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Sat, 12 Dec 2026 15:07:45 +0000
+Subject: [PATCH] arm64: dts: qcom: msm8937-motorola-montana: enable modem
+ remoteproc
+
+Enable the Hexagon MPSS remoteproc, its reserved memory regions
+(mba_mem and mpss_mem), and BAM-DMUX on Motorola Moto G5S (montana),
+pointing firmware-name at the device-specific mba.mbn and modem.mdt
+firmware paths.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ .../dts/qcom/msm8937-motorola-montana.dts     | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+index 89e611f..e694de6 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
++++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+@@ -109,6 +109,14 @@
+ 
+ };
+ 
++&bam_dmux {
++	status = "okay";
++};
++
++&bam_dmux_dma {
++	status = "okay";
++};
++
+ &blsp1_i2c2 {
+ 	status = "okay";
+ 
+@@ -168,6 +176,20 @@
+ 	};
+ };
+ 
++&mba_mem {
++	status = "okay";
++};
++
++&mpss {
++	status = "okay";
++	firmware-name = "qcom/msm8937/motorola/montana/mba.mbn",
++			"qcom/msm8937/motorola/montana/modem.mdt";
++};
++
++&mpss_mem {
++	status = "okay";
++};
++
+ &pm8937_resin {
+ 	linux,code = <KEY_VOLUMEDOWN>;
+ 
+-- 
+2.39.5
+

@@ -1,0 +1,163 @@
+From b32171aed45bad88afc3e78340d405d051b614f6 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Sat, 12 Dec 2026 15:07:45 +0000
+Subject: [PATCH] ASoC: qcom: apq8016_sbc: add MI2S_QUINARY and optional
+ quin-mclk
+
+Add Quinary MI2S (QUINARY_MI2S_RX / QUINARY_MI2S_TX) DAI mapping and
+optional quin-iomux / quin-mclk support to apq8016_sbc for MSM8937
+boards with an external Cirrus Logic CS35L35 speaker amplifier:
+
+- Map QUINARY_MI2S_RX and QUINARY_MI2S_TX to MI2S_QUINARY in
+  qdsp6_dai_get_lpass_id() and accept MI2S_QUINARY in apq8016_dai_init().
+- Optionally map the quin-iomux register region and acquire the
+  optional quin-mclk clock.
+- For cirrus,cs35l35 codecs, configure the 12.288 MHz component sysclk
+  and route the Quin MCLK DAPM supply widget to AMP Playback so MCLK
+  stays active during POST_PMD until the amplifier finishes power-down.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ sound/soc/qcom/apq8016_sbc.c | 72 +++++++++++++++++++++++++++++++++++-
+ 1 file changed, 71 insertions(+), 1 deletion(-)
+
+diff --git a/sound/soc/qcom/apq8016_sbc.c b/sound/soc/qcom/apq8016_sbc.c
+index aa1a94f..3300652 100644
+--- a/sound/soc/qcom/apq8016_sbc.c
++++ b/sound/soc/qcom/apq8016_sbc.c
+@@ -20,12 +20,17 @@
+ #include "common.h"
+ #include "qdsp6/q6afe.h"
+ 
+-#define MI2S_COUNT  (MI2S_QUATERNARY + 1)
++#ifndef MI2S_QUINARY
++#define MI2S_QUINARY			(MI2S_QUATERNARY + 1)
++#endif
++#define MI2S_COUNT			(MI2S_QUINARY + 1)
+ 
+ struct apq8016_sbc_data {
+ 	struct snd_soc_card card;
+ 	void __iomem *mic_iomux;
+ 	void __iomem *spkr_iomux;
++	void __iomem *quin_iomux;
++	struct clk *quin_mclk;
+ 	struct snd_soc_jack jack;
+ 	bool jack_setup;
+ 	int mi2s_clk_count[MI2S_COUNT];
+@@ -43,6 +48,7 @@ struct apq8016_sbc_data {
+ #define SPKR_CTL_TLMM_WS_EN_SEL_MASK	GENMASK(19, 18)
+ #define SPKR_CTL_TLMM_WS_EN_SEL_SEC	BIT(18)
+ #define DEFAULT_MCLK_RATE		9600000
++#define CS35L35_MCLK_RATE		12288000
+ #define MI2S_BCLK_RATE			1536000
+ 
+ static struct snd_soc_jack_pin apq8016_sbc_jack_pins[] = {
+@@ -92,6 +98,8 @@ static int apq8016_dai_init(struct snd_soc_pcm_runtime *rtd, int mi2s)
+ 			pdata->mic_iomux);
+ 
+ 		break;
++	case MI2S_QUINARY:
++		break;
+ 
+ 	default:
+ 		dev_err(card->dev, "unsupported cpu dai configuration\n");
+@@ -139,6 +147,25 @@ static int apq8016_dai_init(struct snd_soc_pcm_runtime *rtd, int mi2s)
+ 				dev_warn(card->dev, "Failed to set mclk: %d\n", rval);
+ 				return rval;
+ 			}
++		} else if (of_device_is_compatible(component->dev->of_node,
++						   "cirrus,cs35l35")) {
++			rval = snd_soc_component_set_sysclk(component, 0, 0,
++							    CS35L35_MCLK_RATE,
++							    SND_SOC_CLOCK_IN);
++			if (rval != 0 && rval != -ENOTSUPP) {
++				dev_warn(card->dev, "Failed to set cs35l35 mclk: %d\n", rval);
++				return rval;
++			}
++
++			if (pdata->quin_mclk) {
++				static const struct snd_soc_dapm_route quin_mclk_route = {
++					"AMP Playback", NULL, "Quin MCLK"
++				};
++
++				rval = snd_soc_dapm_add_routes(card->dapm, &quin_mclk_route, 1);
++				if (rval)
++					return rval;
++			}
+ 		}
+ 		rval = snd_soc_component_set_jack(component, &pdata->jack, NULL);
+ 		if (rval != 0 && rval != -ENOTSUPP) {
+@@ -181,6 +208,9 @@ static int qdsp6_dai_get_lpass_id(struct snd_soc_dai *cpu_dai)
+ 	case QUATERNARY_MI2S_RX:
+ 	case QUATERNARY_MI2S_TX:
+ 		return MI2S_QUATERNARY;
++	case QUINARY_MI2S_RX:
++	case QUINARY_MI2S_TX:
++		return MI2S_QUINARY;
+ 	default:
+ 		return -EINVAL;
+ 	}
+@@ -307,6 +337,33 @@ static const struct snd_kcontrol_new apq8016_sbc_snd_controls[] = {
+ 	SOC_DAPM_PIN_SWITCH("Mic Jack"),
+ };
+ 
++static int apq8016_quin_mclk_event(struct snd_soc_dapm_widget *w,
++				   struct snd_kcontrol *kcontrol, int event)
++{
++	struct snd_soc_card *card = snd_soc_dapm_to_card(w->dapm);
++	struct apq8016_sbc_data *data = snd_soc_card_get_drvdata(card);
++	int ret = 0;
++
++	if (!data->quin_mclk)
++		return 0;
++
++	switch (event) {
++	case SND_SOC_DAPM_PRE_PMU:
++		ret = clk_set_rate(data->quin_mclk, CS35L35_MCLK_RATE);
++		if (ret)
++			return ret;
++		ret = clk_prepare_enable(data->quin_mclk);
++		break;
++	case SND_SOC_DAPM_POST_PMD:
++		clk_disable_unprepare(data->quin_mclk);
++		break;
++	default:
++		break;
++	}
++
++	return ret;
++}
++
+ static const struct snd_soc_dapm_widget apq8016_sbc_dapm_widgets[] = {
+ 	SND_SOC_DAPM_HP("Headphone Jack", NULL),
+ 	SND_SOC_DAPM_MIC("Mic Jack", NULL),
+@@ -315,6 +372,9 @@ static const struct snd_soc_dapm_widget apq8016_sbc_dapm_widgets[] = {
+ 	SND_SOC_DAPM_MIC("Secondary Mic", NULL),
+ 	SND_SOC_DAPM_MIC("Digital Mic1", NULL),
+ 	SND_SOC_DAPM_MIC("Digital Mic2", NULL),
++	SND_SOC_DAPM_SUPPLY("Quin MCLK", SND_SOC_NOPM, 0, 0,
++			    apq8016_quin_mclk_event,
++			    SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD),
+ };
+ 
+ static int apq8016_sbc_platform_probe(struct platform_device *pdev)
+@@ -353,6 +413,16 @@ static int apq8016_sbc_platform_probe(struct platform_device *pdev)
+ 	if (IS_ERR(data->spkr_iomux))
+ 		return PTR_ERR(data->spkr_iomux);
+ 
++	if (platform_get_resource_byname(pdev, IORESOURCE_MEM, "quin-iomux")) {
++		data->quin_iomux = devm_platform_ioremap_resource_byname(pdev, "quin-iomux");
++		if (IS_ERR(data->quin_iomux))
++			return PTR_ERR(data->quin_iomux);
++	}
++
++	data->quin_mclk = devm_clk_get_optional(dev, "quin-mclk");
++	if (IS_ERR(data->quin_mclk))
++		return PTR_ERR(data->quin_mclk);
++
+ 	snd_soc_card_set_drvdata(card, data);
+ 
+ 	add_ops(card);
+-- 
+2.39.5
+

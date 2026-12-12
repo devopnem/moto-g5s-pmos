@@ -89,7 +89,7 @@ index 000000000..aedcf3620
 +            backlight = <&pmi8950_wled>;
 +
 +            port {
-+                panel_in: endpoint {
++                endpoint {
 +                    remote-endpoint = <&mdss_dsi0_out>;
 +                };
 +            };

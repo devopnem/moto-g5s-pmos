@@ -1,15 +1,15 @@
-From 0d84ec66c355e0145a22e93a929c6ff43e1c7664 Mon Sep 17 00:00:00 2001
+From e1a8e353cd395ece7cc6e8ec03aea216840dcc84 Mon Sep 17 00:00:00 2001
 From: Devon Openheim <devopenm@proton.me>
-Date: Fri, 11 Dec 2026 04:58:02 +0100
+Date: Sat, 12 Dec 2026 15:07:45 +0000
 Subject: [PATCH] arm64: dts: qcom: msm8937: add MPSS remoteproc node
 
-Add the Modem Peripheral Subsystem (MPSS) remoteproc node along with its
-BAM-DMUX child, SMD edge, and mpss_mem reserved-memory region to
-msm8937.dtsi.
+Add the Hexagon MPSS remoteproc (qcom,msm8937-mss-pil) node to
+msm8937.dtsi along with its reserved memory regions (mba_mem and
+mpss_mem), SMD edge, and BAM-DMUX integration.
 
-The node is left disabled by default since board files must provide the
-board-specific pll-supply and mss-supply regulators as well as any
-board-specific firmware paths or memory regions.
+Set the qdsp6 register region size to 0x1000 so QDSP6SS_BOOT_CORE_START
+(0x400) and QDSP6SS_BOOT_CMD (0x404) accessed by qcom_q6v5_mss.c fall
+within the mapped range.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
@@ -17,10 +17,10 @@ Signed-off-by: Devon Openheim <devopenm@proton.me>
  1 file changed, 78 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-index 7de6447de..acc538e22 100644
+index 7de6447..4dcbcbf 100644
 --- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
 +++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-@@ -212,6 +212,19 @@ reserved@86400000 {
+@@ -212,6 +212,19 @@
  			no-map;
  		};
  
@@ -40,13 +40,13 @@ index 7de6447de..acc538e22 100644
  		rmtfs@92100000 {
  			compatible = "qcom,rmtfs-mem";
  			reg = <0x0 0x92100000 0x0 0x180000>;
-@@ -1436,6 +1449,71 @@ bam_dmux_dma: dma-controller@4044000 {
+@@ -1436,6 +1449,71 @@
  			status = "disabled";
  		};
  
 +		mpss: remoteproc@4080000 {
 +			compatible = "qcom,msm8937-mss-pil";
-+			reg = <0x04080000 0x100>,
++			reg = <0x04080000 0x1000>,
 +			      <0x04020000 0x040>;
 +			reg-names = "qdsp6", "rmb";
 +
@@ -113,5 +113,5 @@ index 7de6447de..acc538e22 100644
  			compatible = "qcom,sdhci-msm-v4";
  			reg = <0x07824900 0x500>,
 -- 
-2.56.1
+2.39.5
 

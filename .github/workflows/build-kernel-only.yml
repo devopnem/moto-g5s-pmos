@@ -189,11 +189,12 @@ jobs:
           echo "pmaports_sha=$(git -C ~/pmaports rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "pmbootstrap_sha=$(git -C ~/pmbootstrap rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      # pmbootstrap's caches + chroots. Keyed to pmaports/pmbootstrap HEADs:
-      # exact hit = same toolchain/repos as last run; restore-keys prefix =
-      # reuse the previous chroots and let pmbootstrap update them in place.
+      # pmbootstrap package, ccache, and distfile caches only (never cache
+      # chroot_native or chroot_buildroot_aarch64: they contain root-owned
+      # mode-0600 files such as abuild RSA keys and bind-mounted /proc,/sys,/dev
+      # pseudo-filesystems that make actions/cache tar exit with code 2).
       # Skipped on patch-check-only runs (nothing to speed up, nothing to save).
-      - name: Restore pmbootstrap caches and chroots
+      - name: Restore pmbootstrap caches
         if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
         uses: actions/cache@v4
         with:
@@ -203,8 +204,6 @@ jobs:
             ~/.local/var/pmbootstrap/cache_ccache_aarch64
             ~/.local/var/pmbootstrap/cache_ccache_x86_64
             ~/.local/var/pmbootstrap/cache_distfiles
-            ~/.local/var/pmbootstrap/chroot_native
-            ~/.local/var/pmbootstrap/chroot_buildroot_aarch64
           key: pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-pmaports-${{ steps.clones.outputs.pmaports_sha }}-pmb-${{ steps.clones.outputs.pmbootstrap_sha }}
           restore-keys: |
             pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-pmaports-${{ steps.clones.outputs.pmaports_sha }}-
@@ -255,6 +254,15 @@ jobs:
           # removed symbols and defaults new ones. Review the diff in the log.
           LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
           cp "$LINUX_DIR"/config-*.aarch64 ~/kernel-src/.config
+          # Track-1 7.4 fragment: fixes NETFILTER_NETLINK bool warning and
+          # forces USB role-switch/NCM built-in for RAM-only fastboot boot.
+          FRAGMENT="$GITHUB_WORKSPACE/$PATCH_DIR/kconfig-7.4-montana.fragment"
+          if [ -f "$FRAGMENT" ]; then
+            (cd ~/kernel-src && scripts/kconfig/merge_config.sh -m \
+              .config "$FRAGMENT")
+          else
+            echo "::warning::kconfig fragment not found: $FRAGMENT"
+          fi
           EXTRA_SYMBOLS=""
           if [ -n "$EXTRA_KCONFIG" ]; then
             for token in $EXTRA_KCONFIG; do
@@ -272,7 +280,20 @@ jobs:
               EXTRA_SYMBOLS="$EXTRA_SYMBOLS $symbol"
             done
           fi
-          make -C ~/kernel-src ARCH=arm64 LLVM=1 olddefconfig
+          set -o pipefail
+          make -C ~/kernel-src ARCH=arm64 LLVM=1 olddefconfig 2>&1 | tee ~/olddefconfig.log
+          if grep -q "invalid for NETFILTER_NETLINK" ~/olddefconfig.log; then
+            echo "::error::NETFILTER_NETLINK invalid-value warning after fragment merge"
+            exit 1
+          fi
+          for sym in CONFIG_NETFILTER_NETLINK CONFIG_USB_CONN_GPIO CONFIG_USB_ROLE_SWITCH CONFIG_USB_CHIPIDEA_MSM CONFIG_USB_CONFIGFS_NCM; do
+            if ! grep -q "^${sym}=y$" ~/kernel-src/.config; then
+              echo "::error::Required built-in $sym missing after olddefconfig"
+              grep -E "^${sym}=|^# ${sym} is not set" ~/kernel-src/.config || true
+              exit 1
+            fi
+          done
+          echo "Fragment built-ins verified: NETFILTER_NETLINK, USB_CONN_GPIO, USB_ROLE_SWITCH, USB_CHIPIDEA_MSM, USB_CONFIGFS_NCM =y"
           if [ -n "$EXTRA_KCONFIG" ]; then
             echo "extra_kconfig overrides after olddefconfig:"
             for symbol in $EXTRA_SYMBOLS; do
@@ -331,6 +352,15 @@ jobs:
         if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
         run: |
           pmbootstrap build --arch="$ARCH" --force --lax "$KERNEL_PKG"
+
+      - name: Shutdown pmbootstrap chroots and fix cache ownership
+        if: always() && (github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true)
+        run: |
+          pmbootstrap shutdown || true
+          sudo chown -R "$(id -u):$(id -g)" \
+            ~/.local/var/pmbootstrap/cache_apk_* \
+            ~/.local/var/pmbootstrap/cache_ccache_* \
+            ~/.local/var/pmbootstrap/cache_distfiles 2>/dev/null || true
 
       - name: Show pmbootstrap cache sizes
         if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
