@@ -1,8 +1,7 @@
-From 28f98a96d344c5061a8ccf0cee521f599b1070d1 Mon Sep 17 00:00:00 2001
+From 6a387bd045362099e416dcffda127652d0bf6429 Mon Sep 17 00:00:00 2001
 From: Devon Openheim <devopenm@proton.me>
-Date: Sat, 12 Dec 2026 15:07:45 +0000
-Subject: [PATCH] arm64: dts: qcom: msm8937-motorola-montana: enable ADSP and
- CS35L35 audio
+Date: Sat, 12 Dec 2026 17:04:04 +0100
+Subject: [PATCH] arm64: dts: qcom: msm8937-motorola-montana: enable ADSP and CS35L35 audio
 
 Add the LPASS sound card, WCD digital codec, and CDC PDM pinctrl nodes
 to msm8937.dtsi, add the PM8937 WCD analog codec node to pm8937.dtsi,
@@ -18,10 +17,10 @@ Signed-off-by: Devon Openheim <devopenm@proton.me>
  3 files changed, 305 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
-index c8c9caa..890ea91 100644
+index 56e84c1f2..81fb294e4 100644
 --- a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
 +++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
-@@ -109,6 +109,15 @@
+@@ -109,6 +109,15 @@ framebuffer_mem: memory@90001000 {
  
  };
  
@@ -37,7 +36,7 @@ index c8c9caa..890ea91 100644
  &bam_dmux {
  	status = "okay";
  };
-@@ -120,6 +129,42 @@
+@@ -120,6 +129,42 @@ &bam_dmux_dma {
  &blsp1_i2c2 {
  	status = "okay";
  
@@ -80,7 +79,7 @@ index c8c9caa..890ea91 100644
  	light-sensor@23 {
  		compatible = "liteon,ltr559";
  		reg = <0x23>;
-@@ -238,6 +283,10 @@
+@@ -238,6 +283,10 @@ &mdss_dsi0_phy {
  	status = "okay";
  };
  
@@ -91,7 +90,7 @@ index c8c9caa..890ea91 100644
  &mba_mem {
  	status = "okay";
  };
-@@ -277,6 +326,23 @@
+@@ -277,6 +326,23 @@ &pmi8950_wled {
  	status = "okay";
  };
  
@@ -115,7 +114,7 @@ index c8c9caa..890ea91 100644
  &rpm_requests {
  	regulators-0 {
  		compatible = "qcom,rpm-pm8937-regulators";
-@@ -420,10 +486,148 @@
+@@ -420,10 +486,148 @@ &sleep_clk {
  	clock-frequency = <32768>;
  };
  
@@ -264,7 +263,7 @@ index c8c9caa..890ea91 100644
  	mdss_dsi_default: mdss-dsi-default-state {
  		pins = "gpio60";
  		function = "gpio";
-@@ -526,3 +730,15 @@
+@@ -526,3 +730,15 @@ &wcnss_mem {
  &xo_board {
  	clock-frequency = <19200000>;
  };
@@ -281,7 +280,7 @@ index c8c9caa..890ea91 100644
 +	status = "okay";
 +};
 diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-index cb1c9ab..27c1254 100644
+index cb1c9abe7..27c12541a 100644
 --- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
 +++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
 @@ -9,6 +9,7 @@
@@ -292,7 +291,7 @@ index cb1c9ab..27c1254 100644
  #include <dt-bindings/sound/qcom,q6asm.h>
  #include <dt-bindings/thermal/thermal.h>
  
-@@ -1125,6 +1126,36 @@
+@@ -1125,6 +1126,36 @@ wcss-wlan2-pins {
  
  				};
  			};
@@ -329,7 +328,7 @@ index cb1c9ab..27c1254 100644
  		};
  
  		gcc: clock-controller@1800000 {
-@@ -2143,6 +2174,27 @@
+@@ -2143,6 +2174,27 @@ q6routing: routing {
  				};
  			};
  		};
@@ -358,10 +357,10 @@ index cb1c9ab..27c1254 100644
  
  	thermal_zones: thermal-zones {
 diff --git a/arch/arm64/boot/dts/qcom/pm8937.dtsi b/arch/arm64/boot/dts/qcom/pm8937.dtsi
-index 77809c3..d33e3a3 100644
+index 77809c353..d33e3a376 100644
 --- a/arch/arm64/boot/dts/qcom/pm8937.dtsi
 +++ b/arch/arm64/boot/dts/qcom/pm8937.dtsi
-@@ -154,5 +154,42 @@
+@@ -154,5 +154,42 @@ pm8937_pwm: pwm {
  		pm8937_spmi_regulators: regulators {
  			compatible = "qcom,pm8937-regulators";
  		};
@@ -405,5 +404,5 @@ index 77809c3..d33e3a3 100644
  	};
  };
 -- 
-2.39.5
+2.56.1
 
