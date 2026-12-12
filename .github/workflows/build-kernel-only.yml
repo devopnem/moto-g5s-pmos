@@ -348,6 +348,22 @@ jobs:
       # Kernel APK only — no rootfs image (pmbootstrap install would build one).
       # --lax: don't zap the build chroot (safe here: chroots come from the
       # cache keyed to pmaports/pmbootstrap SHAs, or are created fresh).
+      # Seed distfiles with the already-cached mainline tarball so abuild's
+      # fetch step doesn't re-download it (GitHub codeload rate-limits with
+      # HTTP 429). Name must match prepare-apkbuild.py's tarball_name.
+      - name: Seed kernel tarball into pmbootstrap distfiles
+        if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        run: |
+          DISTDIR=~/.local/var/pmbootstrap/cache_distfiles
+          mkdir -p "$DISTDIR"
+          case "$KERNEL_TARBALL" in
+            *.tar.xz) SUFFIX=.tar.xz ;; *.tar.bz2) SUFFIX=.tar.bz2 ;;
+            *.tar.zst) SUFFIX=.tar.zst ;; *) SUFFIX=.tar.gz ;;
+          esac
+          cp "$KERNEL_TARBALL" \
+            "$DISTDIR/linux-postmarketos-qcom-msm89x7-v${{ steps.fetch.outputs.pkgver }}${SUFFIX}"
+          ls -lh "$DISTDIR"/linux-postmarketos-qcom-msm89x7-*
+
       - name: Build kernel APK only
         if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
         run: |
