@@ -18,8 +18,8 @@ boards with an external Cirrus Logic CS35L35 speaker amplifier:
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- sound/soc/qcom/apq8016_sbc.c | 72 +++++++++++++++++++++++++++++++++++-
- 1 file changed, 71 insertions(+), 1 deletion(-)
+ sound/soc/qcom/apq8016_sbc.c | 76 +++++++++++++++++++++++++++++++++++-
+ 1 file changed, 75 insertions(+), 1 deletion(-)
 
 diff --git a/sound/soc/qcom/apq8016_sbc.c b/sound/soc/qcom/apq8016_sbc.c
 index aa1a94f..3300652 100644
@@ -52,11 +52,15 @@ index aa1a94f..3300652 100644
  #define MI2S_BCLK_RATE			1536000
  
  static struct snd_soc_jack_pin apq8016_sbc_jack_pins[] = {
-@@ -92,6 +98,8 @@ static int apq8016_dai_init(struct snd_soc_pcm_runtime *rtd, int mi2s)
+@@ -92,6 +98,12 @@ static int apq8016_dai_init(struct snd_soc_pcm_runtime *rtd, int mi2s)
  			pdata->mic_iomux);
  
  		break;
 +	case MI2S_QUINARY:
++		/* Configure Quinary MI2S */
++		if (!pdata->quin_iomux)
++			return -ENOENT;
++		writel(readl(pdata->quin_iomux) | 0x01, pdata->quin_iomux);
 +		break;
  
  	default:
