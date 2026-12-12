@@ -45,6 +45,11 @@ on:
         required: false
         default: false
         type: boolean
+      extra_kconfig:
+        description: "Space-separated CONFIG_FOO=y overrides applied before olddefconfig"
+        required: false
+        default: ""
+        type: string
   push:
     branches:
       - main
@@ -243,12 +248,38 @@ jobs:
 
       - name: Refresh pmaports kernel config against new kernel
         if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        env:
+          EXTRA_KCONFIG: ${{ inputs.extra_kconfig }}
         run: |
           # The 7.1.3 config is the starting point; olddefconfig drops renamed/
           # removed symbols and defaults new ones. Review the diff in the log.
           LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
           cp "$LINUX_DIR"/config-*.aarch64 ~/kernel-src/.config
+          EXTRA_SYMBOLS=""
+          if [ -n "$EXTRA_KCONFIG" ]; then
+            for token in $EXTRA_KCONFIG; do
+              if ! printf '%s' "$token" | grep -qE '^CONFIG_[A-Z0-9_]+=(y|m|n)$'; then
+                echo "::error::Invalid extra_kconfig token: $token (expected CONFIG_FOO=y, CONFIG_FOO=m or CONFIG_FOO=n)"
+                exit 1
+              fi
+              symbol="${token%%=*}"
+              value="${token#*=}"
+              case "$value" in
+                y) ~/kernel-src/scripts/config --file ~/kernel-src/.config --enable "$symbol" ;;
+                m) ~/kernel-src/scripts/config --file ~/kernel-src/.config --module "$symbol" ;;
+                n) ~/kernel-src/scripts/config --file ~/kernel-src/.config --disable "$symbol" ;;
+              esac
+              EXTRA_SYMBOLS="$EXTRA_SYMBOLS $symbol"
+            done
+          fi
           make -C ~/kernel-src ARCH=arm64 LLVM=1 olddefconfig
+          if [ -n "$EXTRA_KCONFIG" ]; then
+            echo "extra_kconfig overrides after olddefconfig:"
+            for symbol in $EXTRA_SYMBOLS; do
+              grep -E "^${symbol}=|^# ${symbol} is not set" ~/kernel-src/.config \
+                || echo "$symbol not present after olddefconfig"
+            done
+          fi
           cp ~/kernel-src/.config "$LINUX_DIR"/config-postmarketos-qcom-msm89x7.aarch64
 
       # prepare-apkbuild.py <apkbuild> <kernel_tarball> <pkgver>
@@ -373,6 +404,18 @@ jobs:
           name: montana-kernel-mainline-${{ steps.kernel.outputs.ref_short }}-${{ github.run_id }}-UNVERIFIED
           path: out/
           retention-days: 14
+
+      # Lightweight artifact for RAM-only fastboot boot tests: only the
+      # vmlinuz (~10 MB) instead of the full APK artifact (~50 MB).
+      - name: Upload vmlinuz-only artifact
+        if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: montana-vmlinuz-only-${{ steps.kernel.outputs.ref_short }}-${{ github.run_id }}
+          path: |
+            out/vmlinuz*
+            out/BUILD_INFO.txt
+          retention-days: 7
 
       - name: Upload patch-check-only artifact
         if: github.event_name == 'workflow_dispatch' && inputs.patches_check_only == true
