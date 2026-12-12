@@ -25,7 +25,7 @@ index c8c9caa..890ea91 100644
  
  };
  
-+&adsp {
++&lpass {
 +	firmware-name = "qcom/msm8937/motorola/montana/adsp.mdt";
 +	status = "okay";
 +};
@@ -115,13 +115,13 @@ index c8c9caa..890ea91 100644
  &rpm_requests {
  	regulators-0 {
  		compatible = "qcom,rpm-pm8937-regulators";
-@@ -420,7 +486,145 @@
+@@ -420,10 +486,148 @@
  	clock-frequency = <32768>;
  };
  
 +&sound {
 +	model = "moto-montana";
-+	clocks = <&q6afecc LPASS_CLK_ID_QUIN_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++	clocks = <&q6afecc LPASS_CLK_ID_QUI_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
 +	clock-names = "quin-mclk";
 +	pinctrl-0 = <&cdc_pdm_lines_act &quin_mi2s_default>;
 +	pinctrl-1 = <&cdc_pdm_lines_sus &quin_mi2s_sleep>;
@@ -205,6 +205,9 @@ index c8c9caa..890ea91 100644
 +};
 +
  &tlmm {
+ 	/* Fingerprint sensor (FPC1020) SPI on BLSP1 */
+ 	gpio-reserved-ranges = <0 4>;
+ 
 +	cs35l35_irq_default: cs35l35-irq-default-state {
 +		pins = "gpio45";
 +		function = "gpio";

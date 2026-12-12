@@ -106,10 +106,13 @@ index e694de6..c8c9caa 100644
  &rpm_requests {
  	regulators-0 {
  		compatible = "qcom,rpm-pm8937-regulators";
-@@ -350,6 +421,20 @@
+@@ -350,7 +421,21 @@
  };
  
  &tlmm {
+ 	/* Fingerprint sensor (FPC1020) SPI on BLSP1 */
+ 	gpio-reserved-ranges = <0 4>;
+ 
 +	mdss_dsi_default: mdss-dsi-default-state {
 +		pins = "gpio60";
 +		function = "gpio";
@@ -124,9 +127,7 @@ index e694de6..c8c9caa 100644
 +		bias-pull-down;
 +	};
 +
- 	/* Fingerprint sensor (FPC1020) SPI on BLSP1 */
- 	gpio-reserved-ranges = <0 4>;
- 
+ 	nfc_default: nfc-default-state {
 -- 
 2.39.5
 
