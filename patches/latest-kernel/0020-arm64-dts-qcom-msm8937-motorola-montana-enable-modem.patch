@@ -33,7 +33,7 @@ index 89e611f..e694de6 100644
  &blsp1_i2c2 {
  	status = "okay";
  
-@@ -168,6 +176,20 @@
+@@ -168,6 +176,23 @@
  	};
  };
  
@@ -42,12 +42,15 @@ index 89e611f..e694de6 100644
 +};
 +
 +&mpss {
++	mss-supply = <&pm8937_s1>;
++	pll-supply = <&pm8937_l7>;
 +	status = "okay";
 +	firmware-name = "qcom/msm8937/motorola/montana/mba.mbn",
 +			"qcom/msm8937/motorola/montana/modem.mdt";
 +};
 +
 +&mpss_mem {
++	reg = <0x0 0x86800000 0x0 0x5000000>;
 +	status = "okay";
 +};
 +

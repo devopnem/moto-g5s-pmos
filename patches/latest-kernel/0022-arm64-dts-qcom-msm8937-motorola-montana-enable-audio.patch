@@ -46,7 +46,7 @@ index 56e84c1f2..81fb294e4 100644
 +
 +		interrupt-parent = <&tlmm>;
 +		interrupts = <45 IRQ_TYPE_LEVEL_LOW>;
-+		reset-gpios = <&tlmm 44 GPIO_ACTIVE_HIGH>;
++		reset-gpios = <&tlmm 38 GPIO_ACTIVE_HIGH>;
 +
 +		VA-supply = <&pm8937_l5>;
 +		VP-supply = <&vph_pwr>;
@@ -120,7 +120,7 @@ index 56e84c1f2..81fb294e4 100644
  
 +&sound {
 +	model = "moto-montana";
-+	clocks = <&q6afecc LPASS_CLK_ID_QUI_MI2S_IBIT LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++	clocks = <&q6afecc LPASS_CLK_ID_MCLK_2 LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
 +	clock-names = "quin-mclk";
 +	pinctrl-0 = <&cdc_pdm_lines_act &quin_mi2s_default>;
 +	pinctrl-1 = <&cdc_pdm_lines_sus &quin_mi2s_sleep>;
@@ -222,10 +222,10 @@ index 56e84c1f2..81fb294e4 100644
 +	};
 +
 +	cs35l35_reset_default: cs35l35-reset-default-state {
-+		pins = "gpio44";
++		pins = "gpio38";
 +		function = "gpio";
 +		drive-strength = <2>;
-+		bias-disable;
++		bias-pull-up;
 +	};
 +
 +	quin_mi2s_default: quin-mi2s-default-state {
@@ -269,7 +269,7 @@ index 56e84c1f2..81fb294e4 100644
  };
 +
 +&wcd_codec {
-+	clocks = <&q6afecc LPASS_CLK_ID_MCLK_1 LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++	clocks = <&q6afecc LPASS_CLK_ID_INTERNAL_DIGITAL_CODEC_CORE LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
 +	clock-names = "mclk";
 +	qcom,hphl-jack-type-normally-open;
 +	qcom,mbhc-vthreshold-high = <88 138 225 450 500>;
@@ -346,10 +346,10 @@ index cb1c9abe7..27c12541a 100644
 +			compatible = "qcom,msm8916-wcd-digital-codec";
 +			reg = <0x0c0f0000 0x400>;
 +			#sound-dai-cells = <1>;
-+			clocks = <&q6afecc LPASS_CLK_ID_MCLK_1 LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
++			clocks = <&q6afecc LPASS_CLK_ID_INTERNAL_DIGITAL_CODEC_CORE LPASS_CLK_ATTRIBUTE_COUPLE_NO>,
 +				 <&rpmcc RPM_SMD_XO_CLK_SRC>;
 +			clock-names = "mclk", "ahbix-clk";
-+			assigned-clocks = <&q6afecc LPASS_CLK_ID_MCLK_1 LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
++			assigned-clocks = <&q6afecc LPASS_CLK_ID_INTERNAL_DIGITAL_CODEC_CORE LPASS_CLK_ATTRIBUTE_COUPLE_NO>;
 +			assigned-clock-rates = <9600000>;
 +			status = "disabled";
 +		};

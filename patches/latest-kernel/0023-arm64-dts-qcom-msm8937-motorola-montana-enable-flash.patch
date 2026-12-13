@@ -21,29 +21,27 @@ index 81fb294e4..ae508eed9 100644
  
  #include "msm8937.dtsi"
  #include "pm8937.dtsi"
-@@ -317,6 +318,31 @@ pm8937_s5: s5 {
+@@ -317,6 +318,29 @@ pm8937_s5: s5 {
  	};
  };
  
 +&pmi8950_flash {
-+	flash-boost-supply = <&vph_pwr>;
-+	torch-boost-supply = <&vph_pwr>;
 +	status = "okay";
 +
-+	led@0 {
-+		reg = <0>;
++	led-0 {
 +		function = LED_FUNCTION_FLASH;
 +		color = <LED_COLOR_ID_WHITE>;
++		led-sources = <1>;
 +		led-max-microamp = <200000>;
 +		flash-max-microamp = <1000000>;
 +		flash-max-timeout-us = <1280000>;
 +	};
 +
-+	led@1 {
-+		reg = <1>;
++	led-1 {
 +		function = LED_FUNCTION_FLASH;
 +		color = <LED_COLOR_ID_WHITE>;
 +		function-enumerator = <1>;
++		led-sources = <2>;
 +		led-max-microamp = <200000>;
 +		flash-max-microamp = <1000000>;
 +		flash-max-timeout-us = <1280000>;
@@ -57,15 +55,13 @@ diff --git a/arch/arm64/boot/dts/qcom/pmi8950.dtsi b/arch/arm64/boot/dts/qcom/pm
 index 5bd91a5cd..c9bc86e80 100644
 --- a/arch/arm64/boot/dts/qcom/pmi8950.dtsi
 +++ b/arch/arm64/boot/dts/qcom/pmi8950.dtsi
-@@ -109,6 +109,14 @@ lab: lab {
+@@ -109,6 +109,12 @@ lab: lab {
  			};
  		};
  
 +		pmi8950_flash: led-controller@d300 {
-+			compatible = "qcom,spmi-flash-led-v1";
-+			reg = <0xd300 0x100>;
-+			#address-cells = <1>;
-+			#size-cells = <0>;
++			compatible = "qcom,spmi-flash-led";
++			reg = <0xd300>;
 +			status = "disabled";
 +		};
 +
