@@ -1,5 +1,11 @@
 name: Build postmarketOS (Moto G5S / qcom-msm89x7)
 
+# Builds the full postmarketOS image for motorola-montana (qcom-msm89x7)
+# using the verified 7.4.0-rc6 mainline kernel (09a36f3815fa) + Track 1
+# patches (patches/latest-kernel/0001..0033) + kconfig-7.4-montana.fragment,
+# packaging vmlinuz, msm8937-motorola-montana.dtb, and /lib/modules/7.4.0-rc6-msm89x7
+# directly into the boot/root images.
+
 on:
   workflow_dispatch:
     inputs:
@@ -30,24 +36,177 @@ on:
         default: "htop,nano,curl,wget,powertop,usbutils,iw,tmux,epiphany,mpv,dtc,i2c-tools,evtest,libgpiod,alsa-utils,v4l-utils,qmi-utils"
         type: string
 
+concurrency:
+  group: build-pmos-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      KERNEL_PKG: linux-postmarketos-qcom-msm89x7
+      DEVICE_CODENAME: qcom-msm89x7
+      ARCH: aarch64
+      PATCH_DIR: patches/latest-kernel
+      # Verified 7.4.0-rc6 mainline commit (CI Run #18 / a36cdd8)
+      KERNEL_REF: "09a36f3815fa2b8b490d085bd52abe1817fe9b25"
+
     steps:
+      - name: Checkout moto-g5s-pmos
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Cache kernel tarball
+        uses: actions/cache@v4
+        with:
+          path: ~/kernel-cache
+          key: kernel-mainline-tarball-${{ env.KERNEL_REF }}
+
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git python3 python3-pip qemu-user-binfmt binfmt-support multipath-tools openssl xz-utils
+          sudo apt-get install -y git python3 python3-pip qemu-user-binfmt binfmt-support \
+            multipath-tools openssl xz-utils clang lld llvm jq shellcheck bison flex
 
-      - name: Install pmbootstrap
+      - name: Fetch and extract mainline kernel, derive versions
+        id: fetch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p ~/kernel-cache ~/kernel-src
+          TARBALL="${KERNEL_REF}.tar.gz"
+          PRIMARY_URL="https://github.com/torvalds/linux/archive/${KERNEL_REF}.tar.gz"
+          FALLBACK_URL="https://git.kernel.org/torvalds/t/linux-${KERNEL_REF}.tar.gz"
+          if [ ! -f ~/kernel-cache/"$TARBALL" ]; then
+            if ! curl -fL --retry 5 --retry-delay 10 --retry-all-errors \
+                -H "Authorization: Bearer $GITHUB_TOKEN" \
+                -o ~/kernel-cache/"$TARBALL.tmp" "$PRIMARY_URL"; then
+              echo "::warning::Primary fetch from $PRIMARY_URL failed; falling back to $FALLBACK_URL"
+              rm -f ~/kernel-cache/"$TARBALL.tmp"
+              curl -fL --retry 5 --retry-delay 10 --retry-all-errors \
+                -o ~/kernel-cache/"$TARBALL.tmp" "$FALLBACK_URL"
+            fi
+            mv ~/kernel-cache/"$TARBALL.tmp" ~/kernel-cache/"$TARBALL"
+          fi
+          TOP=$(tar -tzf ~/kernel-cache/"$TARBALL" | head -n 1 | cut -d/ -f1)
+          if [ -z "$TOP" ]; then
+            echo "::error::Could not determine tarball top-level directory"
+            exit 1
+          fi
+          tar -xf ~/kernel-cache/"$TARBALL" -C ~/kernel-src --strip-components=1
+          echo "KERNEL_TARBALL=$HOME/kernel-cache/$TARBALL" >> "$GITHUB_ENV"
+          echo "url=$PRIMARY_URL" >> "$GITHUB_OUTPUT"
+
+          VER=$(sed -n 's/^VERSION = *//p' ~/kernel-src/Makefile | head -n 1 | tr -d ' \r')
+          PAT=$(sed -n 's/^PATCHLEVEL = *//p' ~/kernel-src/Makefile | head -n 1 | tr -d ' \r')
+          SUB=$(sed -n 's/^SUBLEVEL = *//p' ~/kernel-src/Makefile | head -n 1 | tr -d ' \r')
+          EXTRA=$(sed -n 's/^EXTRAVERSION = *//p' ~/kernel-src/Makefile | head -n 1 | tr -d ' \r')
+          if [ -z "$VER" ] || [ -z "$PAT" ]; then
+            echo "::error::Could not parse kernel version from Makefile"
+            exit 1
+          fi
+          if [ "$SUB" = "0" ] && [ -z "$EXTRA" ]; then
+            RAW_VERSION="${VER}.${PAT}"
+          else
+            RAW_VERSION="${VER}.${PAT}.${SUB:-0}${EXTRA}"
+          fi
+          PKGVER="${VER}.${PAT}.${SUB:-0}"
+          echo "version=$RAW_VERSION" >> "$GITHUB_OUTPUT"
+          echo "pkgver=$PKGVER" >> "$GITHUB_OUTPUT"
+          echo "builddir_top=$TOP" >> "$GITHUB_OUTPUT"
+          echo "Kernel version: $RAW_VERSION (pkgver=$PKGVER, tarball top=$TOP)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clone pmbootstrap and pmaports (shallow)
+        id: clones
         run: |
           git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git ~/pmbootstrap
+          git clone --depth 1 https://gitlab.nura.eco/nura/pmaports.git ~/pmaports
           sudo ln -s ~/pmbootstrap/pmbootstrap.py /usr/local/bin/pmbootstrap
           pmbootstrap --version
+          echo "pmaports_sha=$(git -C ~/pmaports rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "pmbootstrap_sha=$(git -C ~/pmbootstrap rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Clone pmaports (shallow)
+      - name: Restore pmbootstrap caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/var/pmbootstrap/cache_apk_aarch64
+            ~/.local/var/pmbootstrap/cache_apk_x86_64
+            ~/.local/var/pmbootstrap/cache_ccache_aarch64
+            ~/.local/var/pmbootstrap/cache_ccache_x86_64
+            ~/.local/var/pmbootstrap/cache_distfiles
+          key: pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-pmaports-${{ steps.clones.outputs.pmaports_sha }}-pmb-${{ steps.clones.outputs.pmbootstrap_sha }}
+          restore-keys: |
+            pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-pmaports-${{ steps.clones.outputs.pmaports_sha }}-
+            pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-
+
+      - name: Pre-flight patch check against 7.4.0-rc6 mainline
         run: |
-          git clone --depth 1 https://gitlab.nura.eco/nura/pmaports.git ~/pmaports
+          cd ~/kernel-src && git init -q && git add -A && \
+            git -c user.name=ci -c user.email=ci@localhost commit -qm base
+          set +e
+          "$GITHUB_WORKSPACE/scripts/check-patches.sh" ~/kernel-src "$GITHUB_WORKSPACE/$PATCH_DIR" \
+            ~/patch-report.txt
+          STATUS=$?
+          set -e
+          cat ~/patch-report.txt
+          {
+            echo "## Patch pre-flight — ${{ steps.fetch.outputs.version }} (${{ env.KERNEL_REF }})"
+            echo '```'
+            cat ~/patch-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$STATUS" -ne 0 ]; then
+            echo "::error::Patch pre-flight failed. See patch report above."
+            exit 1
+          fi
+
+      - name: Refresh pmaports kernel config against 7.4.0-rc6
+        run: |
+          LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
+          cp "$LINUX_DIR"/config-*.aarch64 ~/kernel-src/.config
+          FRAGMENT="$GITHUB_WORKSPACE/$PATCH_DIR/kconfig-7.4-montana.fragment"
+          if [ -f "$FRAGMENT" ]; then
+            (cd ~/kernel-src && scripts/kconfig/merge_config.sh -m .config "$FRAGMENT")
+          else
+            echo "::error::kconfig fragment not found: $FRAGMENT"
+            exit 1
+          fi
+          set -o pipefail
+          make -C ~/kernel-src ARCH=arm64 LLVM=1 olddefconfig 2>&1 | tee ~/olddefconfig.log
+          if grep -q "invalid for NETFILTER_NETLINK" ~/olddefconfig.log; then
+            echo "::error::NETFILTER_NETLINK invalid-value warning after fragment merge"
+            exit 1
+          fi
+          for sym in CONFIG_NETFILTER_NETLINK CONFIG_USB_CONN_GPIO CONFIG_USB_ROLE_SWITCH CONFIG_USB_CHIPIDEA_MSM CONFIG_USB_CONFIGFS_NCM; do
+            if ! grep -q "^${sym}=y$" ~/kernel-src/.config; then
+              echo "::error::Required built-in $sym missing after olddefconfig"
+              grep -E "^${sym}=|^# ${sym} is not set" ~/kernel-src/.config || true
+              exit 1
+            fi
+          done
+          cp ~/kernel-src/.config "$LINUX_DIR"/config-postmarketos-qcom-msm89x7.aarch64
+
+      - name: Rewrite pmaports kernel APKBUILD for 7.4.0-rc6 mainline
+        run: |
+          LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
+          python3 "$GITHUB_WORKSPACE/scripts/prepare-apkbuild.py" \
+            "$LINUX_DIR/APKBUILD" \
+            "$KERNEL_TARBALL" \
+            "${{ steps.fetch.outputs.pkgver }}" \
+            "${{ steps.fetch.outputs.url }}" \
+            "$GITHUB_WORKSPACE/$PATCH_DIR" \
+            ~/patch-report.txt.applicable \
+            "${{ steps.fetch.outputs.builddir_top }}"
+          bash -n "$LINUX_DIR/APKBUILD"
 
       - name: Configure pmbootstrap
         run: |
@@ -57,7 +216,7 @@ jobs:
           printf '%s\n' \
             "[pmbootstrap]" \
             "aports = $HOME/pmaports" \
-            "device = qcom-msm89x7" \
+            "device = $DEVICE_CODENAME" \
             "extra_packages = ${{ github.event.inputs.extra_packages }}" \
             "hostname = moto-g5s" \
             "jobs = $(nproc)" \
@@ -73,9 +232,31 @@ jobs:
           ls -la ~/.local/var/pmbootstrap
           cat ~/.config/pmbootstrap_v3.cfg
 
+      - name: Seed kernel tarball into pmbootstrap distfiles
+        run: |
+          DISTDIR=~/.local/var/pmbootstrap/cache_distfiles
+          mkdir -p "$DISTDIR"
+          cp "$KERNEL_TARBALL" \
+            "$DISTDIR/linux-postmarketos-qcom-msm89x7-v${{ steps.fetch.outputs.pkgver }}.tar.gz"
+          ls -lh "$DISTDIR"/linux-postmarketos-qcom-msm89x7-*
+
+      - name: Fix restored ccache permissions
+        run: |
+          chmod -R a+rwX ~/.local/var/pmbootstrap/cache_ccache_* 2>/dev/null || true
+
       - name: Build postmarketOS image
         run: |
           (yes "${{ github.event.inputs.password }}" || true) | pmbootstrap -y install --no-fde
+
+      - name: Verify kernel, montana DTB, and modules in rootfs
+        run: |
+          ROOTFS="$HOME/.local/var/pmbootstrap/chroot_rootfs_${DEVICE_CODENAME}"
+          find "$ROOTFS/boot" -name 'vmlinuz*' | grep -q . || { echo "::error::vmlinuz missing in /boot"; exit 1; }
+          find "$ROOTFS/boot" -name '*montana*.dtb' | grep -q . || { echo "::error::montana DTB missing in /boot"; exit 1; }
+          find "$ROOTFS/lib/modules" "$ROOTFS/usr/lib/modules" -maxdepth 2 -name '*7.4.0*' 2>/dev/null | grep -q . \
+            || { echo "::error::7.4.0 kernel modules missing in rootfs"; exit 1; }
+          find "$ROOTFS/boot" -maxdepth 3 \( -name 'vmlinuz*' -o -name '*montana*.dtb' \)
+          find "$ROOTFS/lib/modules" "$ROOTFS/usr/lib/modules" -maxdepth 2 -name '*7.4.0*' 2>/dev/null || true
 
       - name: Show pmbootstrap log on failure
         if: failure()
@@ -84,9 +265,8 @@ jobs:
 
       - name: Export and compress images
         run: |
-          mkdir -p ~/output
+          mkdir -p ~/output ~/release
           pmbootstrap export ~/output
-          mkdir -p ~/release
           cp -L ~/output/qcom-msm89x7.img ~/release/qcom-msm89x7.img
 
           if [ -e ~/output/lk2nd.img ]; then
@@ -98,6 +278,15 @@ jobs:
 
           xz -T0 -9 ~/release/qcom-msm89x7.img
           ls -lh ~/release
+
+      - name: Shutdown pmbootstrap chroots and fix cache ownership
+        if: always()
+        run: |
+          pmbootstrap shutdown || true
+          sudo chown -R "$(id -u):$(id -g)" \
+            ~/.local/var/pmbootstrap/cache_apk_* \
+            ~/.local/var/pmbootstrap/cache_ccache_* \
+            ~/.local/var/pmbootstrap/cache_distfiles 2>/dev/null || true
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
