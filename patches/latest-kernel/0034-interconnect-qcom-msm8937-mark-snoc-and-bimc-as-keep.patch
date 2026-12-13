@@ -1,0 +1,36 @@
+From 64683fbc908dc7161b1ff6b64a20d8cc039aa5c0 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Sun, 13 Dec 2026 19:53:56 +0100
+Subject: [PATCH 34/35] interconnect: qcom: msm8937: mark snoc and bimc as
+ keep_alive
+
+Keep minimum active RPM clock votes on SNOC and BIMC after icc_sync_state runs or when display consumers remove their votes. Without keep_alive, icc_sync_state drops SNOC (bus_1_clk) to 0 kHz, starving WCNSS (SLV_WCSS) and triggering a fatal dog.c Dog bark timeout watchdog crash loop.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/interconnect/qcom/msm8937.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/interconnect/qcom/msm8937.c b/drivers/interconnect/qcom/msm8937.c
+index a9a84f276..0645e90f7 100644
+--- a/drivers/interconnect/qcom/msm8937.c
++++ b/drivers/interconnect/qcom/msm8937.c
+@@ -1201,6 +1201,7 @@ static const struct qcom_icc_desc msm8937_bimc = {
+ 	.regmap_cfg = &msm8937_bimc_regmap_config,
+ 	.qos_offset = 0x8000,
+ 	.ab_coeff = 154,
++	.keep_alive = true,
+ };
+ 
+ static struct qcom_icc_node * const msm8937_pcnoc_nodes[] = {
+@@ -1301,6 +1302,7 @@ static const struct qcom_icc_desc msm8937_snoc = {
+ 	.bus_clk_desc = &bus_1_clk,
+ 	.regmap_cfg = &msm8937_snoc_regmap_config,
+ 	.qos_offset = 0x7000,
++	.keep_alive = true,
+ };
+ 
+ static struct qcom_icc_node * const msm8937_snoc_mm_nodes[] = {
+-- 
+2.56.1
+
