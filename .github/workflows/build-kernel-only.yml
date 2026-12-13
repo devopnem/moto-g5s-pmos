@@ -387,7 +387,20 @@ jobs:
       - name: Show pmbootstrap log on failure
         if: failure() && (github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true)
         run: |
+          # tail alone misses the failing job: parallel make keeps building
+          # other targets (e.g. DTBs) after the error, burying it >100 lines
+          # before the end. Surface error lines first, then the tail.
+          grep -nE 'error:|Error [0-9]+|undefined reference|No such file|fatal:|Killed' \
+            ~/.local/var/pmbootstrap/log.txt | head -n 100 || true
           tail -n 100 ~/.local/var/pmbootstrap/log.txt || true
+
+      - name: Upload pmbootstrap log on failure
+        if: failure() && (github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true)
+        uses: actions/upload-artifact@v4
+        with:
+          name: montana-pmbs-log-${{ github.run_id }}
+          path: ~/.local/var/pmbootstrap/log.txt
+          retention-days: 7
 
       - name: Collect kernel APK, verify contents, and manifest
         if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
