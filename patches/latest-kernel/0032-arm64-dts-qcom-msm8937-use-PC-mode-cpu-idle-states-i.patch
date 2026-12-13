@@ -1,0 +1,201 @@
+From c224c1604f1c5b3c77040a02a5bb3da4f0689886 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Sun, 13 Dec 2026 17:20:02 +0100
+Subject: [PATCH 32/33] arm64: dts: qcom: msm8937: use PC-mode cpu-idle-states
+ instead of OSI power domains
+
+Moto G5S (MSM8937) TZ firmware reports OSI mode in PSCI_FEATURES but
+rejects PSCI_SET_SUSPEND_MODE for OSI mode with NOT_SUPPORTED (-1).
+With hierarchical power-domain-cpu/cluster nodes under /psci,
+psci-cpuidle-domain attempts to switch to OSI mode, fails with -95,
+and leaves CPU power-domains unbound, causing psci-cpuidle to spin
+on deferred probe for 25s before timing out with -110.
+
+Drop the hierarchical PSCI power-domain and domain-idle-states nodes
+and the non-mainline skip-suspend-mode-switch property, and reference
+PWR_CPU_SPC / PERF_CPU_SPC directly via cpu-idle-states on each CPU
+node so psci-cpuidle probes cleanly in PC mode.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 101 ++------------------------
+ 1 file changed, 8 insertions(+), 93 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index 71b5838dd..b2363718d 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -42,8 +42,7 @@ cpu0: cpu@0 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+-			power-domains = <&cpu_pd0>;
+-			power-domain-names = "psci";
++			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+@@ -62,8 +61,7 @@ cpu1: cpu@1 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+-			power-domains = <&cpu_pd1>;
+-			power-domain-names = "psci";
++			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+@@ -75,8 +73,7 @@ cpu2: cpu@2 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+-			power-domains = <&cpu_pd2>;
+-			power-domain-names = "psci";
++			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+@@ -88,8 +85,7 @@ cpu3: cpu@3 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+-			power-domains = <&cpu_pd3>;
+-			power-domain-names = "psci";
++			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+@@ -102,8 +98,7 @@ cpu4: cpu@100 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+-			power-domains = <&cpu_pd4>;
+-			power-domain-names = "psci";
++			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			#cooling-cells = <2>;
+ 
+@@ -122,8 +117,7 @@ cpu5: cpu@101 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+-			power-domains = <&cpu_pd5>;
+-			power-domain-names = "psci";
++			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -135,8 +129,7 @@ cpu6: cpu@102 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+-			power-domains = <&cpu_pd6>;
+-			power-domain-names = "psci";
++			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -148,8 +141,7 @@ cpu7: cpu@103 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+-			power-domains = <&cpu_pd7>;
+-			power-domain-names = "psci";
++			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -215,24 +207,6 @@ PERF_CPU_SPC: perf-spc {
+ 				local-timer-stop;
+ 			};
+ 		};
+-
+-		domain-idle-states {
+-			PWR_CLUSTER_GDHS: pwr-cluster-gdhs {
+-				compatible = "domain-idle-state";
+-				arm,psci-suspend-param = <0x41000023>;
+-				entry-latency-us = <500>;
+-				exit-latency-us = <500>;
+-				min-residency-us = <5000>;
+-			};
+-
+-			PERF_CLUSTER_GDHS: perf-cluster-gdhs {
+-				compatible = "domain-idle-state";
+-				arm,psci-suspend-param = <0x41000023>;
+-				entry-latency-us = <500>;
+-				exit-latency-us = <500>;
+-				min-residency-us = <5000>;
+-			};
+-		};
+ 	};
+ 
+ 	firmware {
+@@ -392,65 +366,6 @@ pmu {
+ 	psci {
+ 		compatible = "arm,psci-1.0";
+ 		method = "smc";
+-		skip-suspend-mode-switch;
+-
+-		cpu_pd0: power-domain-cpu0 {
+-			#power-domain-cells = <0>;
+-			domain-idle-states = <&PWR_CPU_SPC>;
+-			power-domains = <&cluster_pd0>;
+-		};
+-
+-		cpu_pd1: power-domain-cpu1 {
+-			#power-domain-cells = <0>;
+-			domain-idle-states = <&PWR_CPU_SPC>;
+-			power-domains = <&cluster_pd0>;
+-		};
+-
+-		cpu_pd2: power-domain-cpu2 {
+-			#power-domain-cells = <0>;
+-			domain-idle-states = <&PWR_CPU_SPC>;
+-			power-domains = <&cluster_pd0>;
+-		};
+-
+-		cpu_pd3: power-domain-cpu3 {
+-			#power-domain-cells = <0>;
+-			domain-idle-states = <&PWR_CPU_SPC>;
+-			power-domains = <&cluster_pd0>;
+-		};
+-
+-		cpu_pd4: power-domain-cpu4 {
+-			#power-domain-cells = <0>;
+-			domain-idle-states = <&PERF_CPU_SPC>;
+-			power-domains = <&cluster_pd1>;
+-		};
+-
+-		cpu_pd5: power-domain-cpu5 {
+-			#power-domain-cells = <0>;
+-			domain-idle-states = <&PERF_CPU_SPC>;
+-			power-domains = <&cluster_pd1>;
+-		};
+-
+-		cpu_pd6: power-domain-cpu6 {
+-			#power-domain-cells = <0>;
+-			domain-idle-states = <&PERF_CPU_SPC>;
+-			power-domains = <&cluster_pd1>;
+-		};
+-
+-		cpu_pd7: power-domain-cpu7 {
+-			#power-domain-cells = <0>;
+-			domain-idle-states = <&PERF_CPU_SPC>;
+-			power-domains = <&cluster_pd1>;
+-		};
+-
+-		cluster_pd0: power-domain-cluster0 {
+-			#power-domain-cells = <0>;
+-			domain-idle-states = <&PWR_CLUSTER_GDHS>;
+-		};
+-
+-		cluster_pd1: power-domain-cluster1 {
+-			#power-domain-cells = <0>;
+-			domain-idle-states = <&PERF_CLUSTER_GDHS>;
+-		};
+ 	};
+ 
+ 	rpm: remoteproc {
+-- 
+2.56.1
+

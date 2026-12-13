@@ -1,0 +1,32 @@
+From 8e7d2f6d0eaca2bdf74d926a84dce4453b220fc8 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Sun, 13 Dec 2026 17:20:06 +0100
+Subject: [PATCH 33/33] arm64: dts: qcom: msm8937-motorola-montana: disable
+ unsupported PMI8950 flash LED
+
+The leds-qcom-flash driver in mainline Linux 7.4 does not yet support
+PMI8950 flash LED subtype 0x1, logging a probe error on boot. Disable
+pmi8950_flash on Moto G5S (montana) until subtype 0x1 support lands.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+index b5984359f..ab3b36652 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
++++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+@@ -337,7 +337,8 @@ &pmi8950_fg {
+ };
+ 
+ &pmi8950_flash {
+-	status = "okay";
++	/* leds-qcom-flash does not yet support PMI8950 flash LED subtype 0x1 */
++	status = "disabled";
+ 
+ 	led-0 {
+ 		function = LED_FUNCTION_FLASH;
+-- 
+2.56.1
+
