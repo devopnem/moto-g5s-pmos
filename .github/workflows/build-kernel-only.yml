@@ -364,6 +364,16 @@ jobs:
             "$DISTDIR/linux-postmarketos-qcom-msm89x7-v${{ steps.fetch.outputs.pkgver }}${SUFFIX}"
           ls -lh "$DISTDIR"/linux-postmarketos-qcom-msm89x7-*
 
+      # Restored ccache dirs are runner-owned (cache-save chowns -R to the
+      # host runner). pmbootstrap only chowns the ccache top dir to the
+      # in-chroot pmos user, so subdirs (incl. tmp/) stay unwritable and
+      # ccache dies with "failed to create temporary file ... Permission
+      # denied" on the first cross compile. Make the restored tree writable.
+      - name: Fix restored ccache permissions
+        if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        run: |
+          chmod -R a+rwX ~/.local/var/pmbootstrap/cache_ccache_* 2>/dev/null || true
+
       - name: Build kernel APK only
         if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
         run: |
