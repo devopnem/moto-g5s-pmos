@@ -1,0 +1,73 @@
+From c388fa2f63dfddc71ef7739d2575120df01b2b7c Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Sun, 13 Dec 2026 15:06:25 +0100
+Subject: [PATCH 31/31] arm64: dts: qcom: msm8937: add interconnect nodes and
+ wire MDP5 bandwidth
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index fcb44159a..71b5838dd 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -6,6 +6,7 @@
+ #include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
+ #include <dt-bindings/clock/qcom,gcc-msm8917.h>
+ #include <dt-bindings/clock/qcom,rpmcc.h>
++#include <dt-bindings/interconnect/qcom,msm8937.h>
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+ #include <dt-bindings/power/qcom-rpmpd.h>
+ #include <dt-bindings/soc/qcom,apr.h>
+@@ -798,6 +799,12 @@ rng@e3000 {
+ 			clock-names = "core";
+ 		};
+ 
++		bimc: interconnect@400000 {
++			compatible = "qcom,msm8937-bimc";
++			reg = <0x00400000 0x62000>;
++			#interconnect-cells = <1>;
++		};
++
+ 		tsens: thermal-sensor@4a9000 {
+ 			compatible = "qcom,msm8937-tsens", "qcom,tsens-v1";
+ 			reg = <0x004a9000 0x1000>,
+@@ -839,6 +846,23 @@ restart@4ab000 {
+ 			reg = <0x004ab000 0x4>;
+ 		};
+ 
++		pcnoc: interconnect@500000 {
++			compatible = "qcom,msm8937-pcnoc";
++			reg = <0x00500000 0x14000>;
++			#interconnect-cells = <1>;
++		};
++
++		snoc: interconnect@580000 {
++			compatible = "qcom,msm8937-snoc";
++			reg = <0x00580000 0x17000>;
++			#interconnect-cells = <1>;
++
++			snoc_mm: interconnect-snoc {
++				compatible = "qcom,msm8937-snoc-mm";
++				#interconnect-cells = <1>;
++			};
++		};
++
+ 		tlmm: pinctrl@1000000 {
+ 			compatible = "qcom,msm8917-pinctrl";
+ 			reg = <0x01000000 0x300000>;
+@@ -1243,6 +1267,9 @@ mdp: display-controller@1a01000 {
+ 
+ 				iommus = <&apps_iommu 0x15>;
+ 
++				interconnects = <&snoc_mm MAS_MDP &bimc SLV_EBI>;
++				interconnect-names = "mdp0-mem";
++
+ 				ports {
+ 					#address-cells = <1>;
+ 					#size-cells = <0>;
+-- 
+2.56.1
+
