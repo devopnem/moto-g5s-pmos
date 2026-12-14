@@ -1,0 +1,52 @@
+From 7dd7ead507cb538f498fa17ea2c8f0115cf0e0f8 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Mon, 14 Dec 2026 11:07:31 +0100
+Subject: [PATCH] drm/msm/adreno: skip duplicate debugfs_init on unified
+ debugfs root
+
+Since DRM unified minor->debugfs_root to point to dev->debugfs_root,
+dev->primary->debugfs_root and dev->render->debugfs_root reference the
+same dentry.
+
+Calling gpu->funcs->debugfs_init() unconditionally for both
+dev->primary and dev->render causes duplicate debugfs file creation
+warnings (e.g. pfp, me, meq, roq, reset) during probe on Adreno GPUs.
+
+Skip the dev->render debugfs_init() call when dev->render is NULL or
+shares the same debugfs_root as dev->primary.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/gpu/drm/msm/adreno/adreno_device.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/adreno_device.c b/drivers/gpu/drm/msm/adreno/adreno_device.c
+index 7108d4aa5..d3677aad6 100644
+--- a/drivers/gpu/drm/msm/adreno/adreno_device.c
++++ b/drivers/gpu/drm/msm/adreno/adreno_device.c
+@@ -6,6 +6,8 @@
+  * Copyright (c) 2014,2017 The Linux Foundation. All rights reserved.
+  */
+ 
++#include <drm/drm_file.h>
++
+ #include "adreno_gpu.h"
+ 
+ bool hang_debug = false;
+@@ -124,8 +126,11 @@ struct msm_gpu *adreno_load_gpu(struct drm_device *dev)
+ 
+ #ifdef CONFIG_DEBUG_FS
+ 	if (gpu->funcs->debugfs_init) {
+-		gpu->funcs->debugfs_init(gpu, dev->primary);
+-		gpu->funcs->debugfs_init(gpu, dev->render);
++		if (dev->primary)
++			gpu->funcs->debugfs_init(gpu, dev->primary);
++		if (dev->render && (!dev->primary ||
++				    dev->render->debugfs_root != dev->primary->debugfs_root))
++			gpu->funcs->debugfs_init(gpu, dev->render);
+ 	}
+ #endif
+ 
+-- 
+2.56.1
+

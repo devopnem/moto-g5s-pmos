@@ -1,0 +1,61 @@
+From 4185ea5a263474b69e24e82c0daa8690c8cfea23 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Mon, 14 Dec 2026 12:22:59 +0100
+Subject: [PATCH] backlight: qcom-wled: use pure analog dimming and apply CABC
+ on WLED4
+
+Clear the WLED4 hybrid PWM and digital dimming bits in sink register
+0x4a so the backlight uses pure analog DC dimming while preserving
+modulator clock and phase staggering. Also apply wled4_cabc_config()
+calls `wled4_cabc_config(wled, wled->cfg.cabc)` and
+`wled->wled_sync_toggle(wled)` even when `sink_cfg == sink_en` so disabling
+`qcom,cabc` in DT and updating dimming mode take effect immediately when
+the bootloader pre-enabled the same LED strings.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/video/backlight/qcom-wled.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/drivers/video/backlight/qcom-wled.c b/drivers/video/backlight/qcom-wled.c
+index a95eb6736..74bcb361e 100644
+--- a/drivers/video/backlight/qcom-wled.c
++++ b/drivers/video/backlight/qcom-wled.c
+@@ -90,6 +90,10 @@
+ #define  WLED4_SINK_REG_CURR_SINK_MASK			GENMASK(7, 4)
+ #define  WLED4_SINK_REG_CURR_SINK_SHFT			4
+ 
++#define WLED4_SINK_REG_MOD_SEL				0x4a
++#define  WLED4_SINK_REG_MOD_DIM_HYB_MASK		BIT(2)
++#define  WLED4_SINK_REG_MOD_DIM_ANA_MASK		BIT(0)
++
+ /* WLED4 specific per-'string' registers below */
+ #define WLED4_SINK_REG_STR_MOD_EN(n)			(0x50 + (n * 0x10))
+ #define  WLED4_SINK_REG_STR_MOD_MASK			BIT(7)
+@@ -1062,7 +1066,23 @@ static int wled4_setup(struct wled *wled)
+ 		sink_en |= 1 << temp;
+ 	}
+ 
++	/* Use pure analog DC dimming rather than hybrid PWM dimming */
++	rc = regmap_update_bits(wled->regmap,
++				wled->sink_addr + WLED4_SINK_REG_MOD_SEL,
++				WLED4_SINK_REG_MOD_DIM_HYB_MASK |
++				WLED4_SINK_REG_MOD_DIM_ANA_MASK, 0);
++	if (rc < 0)
++		return rc;
++
+ 	if (sink_cfg == sink_en) {
++		rc = wled4_cabc_config(wled, wled->cfg.cabc);
++		if (rc < 0)
++			return rc;
++
++		rc = wled->wled_sync_toggle(wled);
++		if (rc < 0)
++			return rc;
++
+ 		rc = wled_auto_detection_at_init(wled);
+ 		return rc;
+ 	}
+-- 
+2.56.1
+

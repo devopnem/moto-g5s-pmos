@@ -1,37 +1,40 @@
-From d842fbc803a506e4d2646344c99b8e90583f7ff9 Mon Sep 17 00:00:00 2001
+From 3f230d81d9ecc8ce9eab275a22ee07fc892ebfa9 Mon Sep 17 00:00:00 2001
 From: Devon Openheim <devopenm@proton.me>
-Date: Mon, 14 Dec 2026 07:47:01 +0000
-Subject: [PATCH] drm/msm/mdp5: clear stale CTL layer staging on CRTC enable
+Date: Mon, 14 Dec 2026 09:35:39 +0100
+Subject: [PATCH] drm/msm/mdp5: clear stale CTL layer staging on CRTC disable
 
-When waking a video-mode CRTC from DPMS off, mdp5_encoder_enable()
+When waking a video-mode CRTC from DPMS off, mdp5_vid_encoder_enable()
 starts the interface timing engine before drm_atomic_helper_commit_planes()
 updates the SSPP source address and flushes the new framebuffer. If the
 CTL layer staging registers still reference the previous SSPP whose
 framebuffer IOVA was unpinned while blanked, Frame 0 triggers a burst of
 SMMU context faults followed by an interface underrun (0x04000000).
 
-Reset CTL layer staging to border-out in mdp5_crtc_atomic_enable() and
-queue the LM/CTL flush bits so mdp5_encoder_enable() latches a clean
-border frame before the timing engine begins scanning out, then let
-mdp5_crtc_atomic_flush() re-stage the active planes with valid IOVAs.
+Clear CTL layer staging to border-out in mdp5_crtc_atomic_disable()
+before dropping runtime PM so stale SSPP references are cleared when
+disabling the CRTC rather than overwriting freshly staged planes in
+mdp5_crtc_atomic_enable(), and flush CTL in mdp5_vid_encoder_enable()
+before enabling the interface timing engine.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c | 17 +++++++++++++++++
- 1 file changed, 17 insertions(+)
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c    | 18 ++++++++++++++++++
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c |  2 +-
+ 2 files changed, 19 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
-index 567fc1e..6de8bb7 100644
+index 1e1fff373..a5c6b7547 100644
 --- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
 +++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
-@@ -616,6 +616,23 @@ static void mdp5_crtc_atomic_enable(struct drm_crtc *crtc,
+@@ -505,6 +505,24 @@ static void mdp5_crtc_atomic_disable(struct drm_crtc *crtc,
+ 		mdp_irq_unregister(&mdp5_kms->base, &mdp5_crtc->pp_done);
  
- 	mdp5_crtc_mode_set_nofb(crtc);
- 
+ 	mdp_irq_unregister(&mdp5_kms->base, &mdp5_crtc->err);
++
 +	/*
-+	 * Clear stale CTL layer staging before the encoder enables video
-+	 * timing so Frame 0 on DPMS wake scans out border color instead of
-+	 * fetching from a previously unpinned framebuffer IOVA.
++	 * Clear CTL layer staging to border-out while the CRTC is disabled
++	 * so a subsequent DPMS wake cannot fetch from a previously unpinned
++	 * framebuffer IOVA before new planes are staged.
 +	 */
 +	if (mdp5_cstate->ctl && mdp5_cstate->pipeline.mixer) {
 +		u32 flush_mask = mdp_ctl_flush_mask_lm(mdp5_cstate->pipeline.mixer->lm);
@@ -42,12 +45,28 @@ index 567fc1e..6de8bb7 100644
 +		mdp5_ctl_blend(mdp5_cstate->ctl, &mdp5_cstate->pipeline,
 +			       NULL, NULL, 0, MDP5_CTL_BLEND_OP_FLAG_BORDER_OUT);
 +		mdp5_ctl_commit(mdp5_cstate->ctl, &mdp5_cstate->pipeline,
-+				flush_mask, false);
++				flush_mask, true);
 +	}
 +
- 	mdp_irq_register(&mdp5_kms->base, &mdp5_crtc->err);
+ 	pm_runtime_put_sync(dev);
  
- 	if (mdp5_cstate->cmd_mode)
+ 	if (crtc->state->event && !crtc->state->active) {
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c
+index eaba3b2d7..1a93c5400 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_encoder.c
+@@ -164,10 +164,10 @@ static void mdp5_vid_encoder_enable(struct drm_encoder *encoder)
+ 	if (WARN_ON(mdp5_encoder->enabled))
+ 		return;
+ 
++	mdp5_ctl_commit(ctl, pipeline, mdp_ctl_flush_mask_encoder(intf), true);
+ 	spin_lock_irqsave(&mdp5_encoder->intf_lock, flags);
+ 	mdp5_write(mdp5_kms, REG_MDP5_INTF_TIMING_ENGINE_EN(intfn), 1);
+ 	spin_unlock_irqrestore(&mdp5_encoder->intf_lock, flags);
+-	mdp5_ctl_commit(ctl, pipeline, mdp_ctl_flush_mask_encoder(intf), true);
+ 
+ 	mdp5_ctl_set_encoder_state(ctl, pipeline, true);
+ 
 -- 
-2.39.5
+2.56.1
 

@@ -13,8 +13,8 @@ hunks are required.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- .../dts/qcom/msm8937-motorola-montana.dts     | 85 +++++++++++++++++++
- 1 file changed, 85 insertions(+)
+ .../dts/qcom/msm8937-motorola-montana.dts     | 84 +++++++++++++++++++
+ 1 file changed, 84 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
 index e694de658..56e84c1f2 100644
@@ -89,7 +89,7 @@ index e694de658..56e84c1f2 100644
  &mba_mem {
  	status = "okay";
  };
-@@ -206,6 +268,15 @@ pm8937_s5: s5 {
+@@ -206,6 +268,14 @@ pm8937_s5: s5 {
  	};
  };
  
@@ -97,7 +97,6 @@ index e694de658..56e84c1f2 100644
 +	qcom,current-limit-microamp = <25000>;
 +	qcom,num-strings = <3>;
 +	qcom,ovp-millivolt = <29500>;
-+	qcom,cabc;
 +	qcom,external-pfet;
 +	status = "okay";
 +};
@@ -105,7 +104,7 @@ index e694de658..56e84c1f2 100644
  &rpm_requests {
  	regulators-0 {
  		compatible = "qcom,rpm-pm8937-regulators";
-@@ -353,6 +424,20 @@ &tlmm {
+@@ -353,6 +423,20 @@ &tlmm {
  	/* Fingerprint sensor (FPC1020) SPI on BLSP1 */
  	gpio-reserved-ranges = <0 4>;
  
