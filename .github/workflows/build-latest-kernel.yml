@@ -222,7 +222,23 @@ jobs:
           else
             echo "::warning::kconfig fragment not found: $FRAGMENT"
           fi
-          make -C ~/kernel-src ARCH=arm64 LLVM=1 olddefconfig
+          set -o pipefail
+          make -C ~/kernel-src ARCH=arm64 LLVM=1 olddefconfig 2>&1 | tee ~/olddefconfig.log
+          if grep -q "invalid for NETFILTER_NETLINK" ~/olddefconfig.log; then
+            echo "::error::NETFILTER_NETLINK invalid-value warning after fragment merge"
+            exit 1
+          fi
+          for sym in CONFIG_NETFILTER_NETLINK CONFIG_USB_CONN_GPIO CONFIG_USB_ROLE_SWITCH CONFIG_USB_CHIPIDEA_MSM CONFIG_USB_CONFIGFS_NCM; do
+            if ! grep -q "^${sym}=y$" ~/kernel-src/.config; then
+              echo "::error::Required built-in $sym missing after olddefconfig"
+              grep -E "^${sym}=|^# ${sym} is not set" ~/kernel-src/.config || true
+              exit 1
+            fi
+          done
+          if grep -q "^CONFIG_USB_ETH=y$" ~/kernel-src/.config; then
+            echo "::error::CONFIG_USB_ETH=y conflicts with configfs NCM on ChipIdea UDC"
+            exit 1
+          fi
           cp ~/kernel-src/.config "$LINUX_DIR"/config-postmarketos-qcom-msm89x7.aarch64
 
       - name: Rewrite pmaports kernel APKBUILD for latest mainline
@@ -284,6 +300,7 @@ jobs:
       - name: Show pmbootstrap log on failure
         if: failure()
         run: |
+          grep -nE 'error:|Error [0-9]+|undefined reference|No such file|fatal:|Killed'             ~/.local/var/pmbootstrap/log.txt | head -n 100 || true
           tail -n 100 ~/.local/var/pmbootstrap/log.txt || true
 
       - name: Verify montana DTB is in the image

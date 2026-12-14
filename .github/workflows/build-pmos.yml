@@ -1,9 +1,9 @@
 name: Build postmarketOS (Moto G5S / qcom-msm89x7)
 
 # Builds the full postmarketOS image for motorola-montana (qcom-msm89x7)
-# using the verified 7.4.0-rc6 mainline kernel (09a36f3815fa) + Track 1
-# patches (patches/latest-kernel/0001..0033) + kconfig-7.4-montana.fragment,
-# packaging vmlinuz, msm8937-motorola-montana.dtb, and /lib/modules/7.4.0-rc6-msm89x7
+# using the verified 7.4.0-rc7 mainline kernel (c7e6e95444f8) + Track 1
+# patches (patches/latest-kernel/0001..0037) + kconfig-7.4-montana.fragment,
+# packaging vmlinuz, msm8937-motorola-montana.dtb, and /lib/modules/7.4.0-rc7-msm89x7
 # directly into the boot/root images.
 
 on:
@@ -52,8 +52,8 @@ jobs:
       DEVICE_CODENAME: qcom-msm89x7
       ARCH: aarch64
       PATCH_DIR: patches/latest-kernel
-      # Verified 7.4.0-rc6 mainline commit (CI Run #18 / a36cdd8)
-      KERNEL_REF: "09a36f3815fa2b8b490d085bd52abe1817fe9b25"
+      # Verified 7.4.0-rc7 mainline commit (BASE_COMMIT.txt)
+      KERNEL_REF: "c7e6e95444f8ce006354c276220cbcf1948d086a"
 
     steps:
       - name: Checkout moto-g5s-pmos
@@ -148,7 +148,7 @@ jobs:
             pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-pmaports-${{ steps.clones.outputs.pmaports_sha }}-
             pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-
 
-      - name: Pre-flight patch check against 7.4.0-rc6 mainline
+      - name: Pre-flight patch check against 7.4.0-rc7 mainline
         run: |
           cd ~/kernel-src && git init -q && git add -A && \
             git -c user.name=ci -c user.email=ci@localhost commit -qm base
@@ -169,7 +169,7 @@ jobs:
             exit 1
           fi
 
-      - name: Refresh pmaports kernel config against 7.4.0-rc6
+      - name: Refresh pmaports kernel config against 7.4.0-rc7
         run: |
           LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
           cp "$LINUX_DIR"/config-*.aarch64 ~/kernel-src/.config
@@ -193,9 +193,13 @@ jobs:
               exit 1
             fi
           done
+          if grep -q "^CONFIG_USB_ETH=y$" ~/kernel-src/.config; then
+            echo "::error::CONFIG_USB_ETH=y conflicts with configfs NCM on ChipIdea UDC"
+            exit 1
+          fi
           cp ~/kernel-src/.config "$LINUX_DIR"/config-postmarketos-qcom-msm89x7.aarch64
 
-      - name: Rewrite pmaports kernel APKBUILD for 7.4.0-rc6 mainline
+      - name: Rewrite pmaports kernel APKBUILD for 7.4.0-rc7 mainline
         run: |
           LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
           python3 "$GITHUB_WORKSPACE/scripts/prepare-apkbuild.py" \
@@ -261,7 +265,16 @@ jobs:
       - name: Show pmbootstrap log on failure
         if: failure()
         run: |
+          grep -nE 'error:|Error [0-9]+|undefined reference|No such file|fatal:|Killed'             ~/.local/var/pmbootstrap/log.txt | head -n 100 || true
           tail -n 100 ~/.local/var/pmbootstrap/log.txt || true
+
+      - name: Upload pmbootstrap log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pmos-moto-g5s-log-${{ github.run_id }}
+          path: ~/.local/var/pmbootstrap/log.txt
+          retention-days: 7
 
       - name: Export and compress images
         run: |
@@ -276,6 +289,7 @@ jobs:
             cp -L "$LK2ND_PATH" ~/release/lk2nd.img
           fi
 
+          cp ~/patch-report.txt ~/release/patch-report.txt || true
           xz -T0 -9 ~/release/qcom-msm89x7.img
           ls -lh ~/release
 

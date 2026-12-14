@@ -1,0 +1,53 @@
+From d842fbc803a506e4d2646344c99b8e90583f7ff9 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Mon, 14 Dec 2026 07:47:01 +0000
+Subject: [PATCH] drm/msm/mdp5: clear stale CTL layer staging on CRTC enable
+
+When waking a video-mode CRTC from DPMS off, mdp5_encoder_enable()
+starts the interface timing engine before drm_atomic_helper_commit_planes()
+updates the SSPP source address and flushes the new framebuffer. If the
+CTL layer staging registers still reference the previous SSPP whose
+framebuffer IOVA was unpinned while blanked, Frame 0 triggers a burst of
+SMMU context faults followed by an interface underrun (0x04000000).
+
+Reset CTL layer staging to border-out in mdp5_crtc_atomic_enable() and
+queue the LM/CTL flush bits so mdp5_encoder_enable() latches a clean
+border frame before the timing engine begins scanning out, then let
+mdp5_crtc_atomic_flush() re-stage the active planes with valid IOVAs.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+index 567fc1e..6de8bb7 100644
+--- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
++++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
+@@ -616,6 +616,23 @@ static void mdp5_crtc_atomic_enable(struct drm_crtc *crtc,
+ 
+ 	mdp5_crtc_mode_set_nofb(crtc);
+ 
++	/*
++	 * Clear stale CTL layer staging before the encoder enables video
++	 * timing so Frame 0 on DPMS wake scans out border color instead of
++	 * fetching from a previously unpinned framebuffer IOVA.
++	 */
++	if (mdp5_cstate->ctl && mdp5_cstate->pipeline.mixer) {
++		u32 flush_mask = mdp_ctl_flush_mask_lm(mdp5_cstate->pipeline.mixer->lm);
++
++		if (mdp5_cstate->pipeline.r_mixer)
++			flush_mask |= mdp_ctl_flush_mask_lm(mdp5_cstate->pipeline.r_mixer->lm);
++
++		mdp5_ctl_blend(mdp5_cstate->ctl, &mdp5_cstate->pipeline,
++			       NULL, NULL, 0, MDP5_CTL_BLEND_OP_FLAG_BORDER_OUT);
++		mdp5_ctl_commit(mdp5_cstate->ctl, &mdp5_cstate->pipeline,
++				flush_mask, false);
++	}
++
+ 	mdp_irq_register(&mdp5_kms->base, &mdp5_crtc->err);
+ 
+ 	if (mdp5_cstate->cmd_mode)
+-- 
+2.39.5
+
