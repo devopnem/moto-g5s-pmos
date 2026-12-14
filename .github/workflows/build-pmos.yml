@@ -2,7 +2,7 @@ name: Build postmarketOS (Moto G5S / qcom-msm89x7)
 
 # Builds the full postmarketOS image for motorola-montana (qcom-msm89x7)
 # using the verified 7.4.0-rc7 mainline kernel (c7e6e95444f8) + Track 1
-# patches (patches/latest-kernel/0001..0039) + kconfig-7.4-montana.fragment,
+# patches (patches/latest-kernel/0001..0049) + kconfig-7.4-montana.fragment,
 # packaging vmlinuz, msm8937-motorola-montana.dtb, and /lib/modules/7.4.0-rc7-msm89x7
 # directly into the boot/root images.
 
