@@ -2,7 +2,7 @@ name: Build postmarketOS (Moto G5S / qcom-msm89x7)
 
 # Builds the full postmarketOS image for motorola-montana (qcom-msm89x7)
 # using the verified 7.4.0-rc7 mainline kernel (c7e6e95444f8) + Track 1
-# patches (patches/latest-kernel/0001..0037) + kconfig-7.4-montana.fragment,
+# patches (patches/latest-kernel/0001..0039) + kconfig-7.4-montana.fragment,
 # packaging vmlinuz, msm8937-motorola-montana.dtb, and /lib/modules/7.4.0-rc7-msm89x7
 # directly into the boot/root images.
 
@@ -212,6 +212,22 @@ jobs:
             "${{ steps.fetch.outputs.builddir_top }}"
           bash -n "$LINUX_DIR/APKBUILD"
 
+      - name: Overlay custom soc-qcom-msm89x7 (UCM2 + watchdog) into pmaports
+        run: |
+          SOC_DST=~/pmaports/device/testing/soc-qcom-msm89x7
+          SOC_SRC=$(find "$GITHUB_WORKSPACE" -maxdepth 4 -type d -name 'soc-qcom-msm89x7' | head -n 1)
+          if [ -z "$SOC_SRC" ] || [ ! -f "$SOC_SRC/APKBUILD" ]; then
+            echo "::error::Custom soc-qcom-msm89x7 package directory not found in repo"
+            exit 1
+          fi
+          echo "Overlaying soc-qcom-msm89x7 from $SOC_SRC -> $SOC_DST"
+          cp -f "$SOC_SRC"/* "$SOC_DST"/
+          if grep -q "VoiceMMode1" "$SOC_DST/HiFi.conf" "$SOC_DST/VoiceCall.conf"; then
+            echo "::error::Stale VoiceMMode1 control found in overlaid UCM2 configs"
+            exit 1
+          fi
+          bash -n "$SOC_DST/APKBUILD"
+
       - name: Configure pmbootstrap
         run: |
           mkdir -p ~/.config ~/.local/var/pmbootstrap
@@ -261,6 +277,10 @@ jobs:
             || { echo "::error::7.4.0 kernel modules missing in rootfs"; exit 1; }
           find "$ROOTFS/boot" -maxdepth 3 \( -name 'vmlinuz*' -o -name '*montana*.dtb' \)
           find "$ROOTFS/lib/modules" "$ROOTFS/usr/lib/modules" -maxdepth 2 -name '*7.4.0*' 2>/dev/null || true
+          HIFI="$ROOTFS/usr/share/alsa/ucm2/Motorola/montana/HiFi.conf"
+          test -f "$HIFI" || { echo "::error::montana HiFi.conf missing in rootfs"; exit 1; }
+          ! grep -q "VoiceMMode1" "$HIFI" || { echo "::error::VoiceMMode1 still present in rootfs HiFi.conf"; exit 1; }
+          test -f "$ROOTFS/etc/systemd/system.conf.d/watchdog.conf" || { echo "::error::watchdog.conf missing in rootfs"; exit 1; }
 
       - name: Show pmbootstrap log on failure
         if: failure()
