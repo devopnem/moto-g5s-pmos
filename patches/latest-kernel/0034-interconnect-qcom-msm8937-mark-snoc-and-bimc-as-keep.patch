@@ -1,18 +1,26 @@
-From 64683fbc908dc7161b1ff6b64a20d8cc039aa5c0 Mon Sep 17 00:00:00 2001
+From 49dbba9f66712e495adc084f987763c55da336f9 Mon Sep 17 00:00:00 2001
 From: Devon Openheim <devopenm@proton.me>
-Date: Sun, 13 Dec 2026 19:53:56 +0100
-Subject: [PATCH 34/35] interconnect: qcom: msm8937: mark snoc and bimc as
- keep_alive
+Date: Mon, 14 Dec 2026 07:06:05 +0100
+Subject: [PATCH] interconnect: qcom: msm8937: keep bimc alive and leave snoc
+ bus_1_clk unscaled
 
-Keep minimum active RPM clock votes on SNOC and BIMC after icc_sync_state runs or when display consumers remove their votes. Without keep_alive, icc_sync_state drops SNOC (bus_1_clk) to 0 kHz, starving WCNSS (SLV_WCSS) and triggering a fatal dog.c Dog bark timeout watchdog crash loop.
+Keep minimum active RPM clock votes on BIMC after icc_sync_state runs or
+when display consumers remove their votes.
+
+On SNOC, WCNSS (a204000.remoteproc) does not vote on interconnect
+bandwidth, so icc_sync_state() drops bus_1_clk to 0 kHz (or 19.2 MHz
+with keep_alive, which is still too slow), starving WCNSS (SLV_WCSS)
+and triggering a dog.c Dog bark timeout crash loop. Leave bus_clk_desc
+unset on msm8937_snoc so SNOC keeps its bootloader clock rate while
+snoc_mm and bimc continue scaling for MDP5.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- drivers/interconnect/qcom/msm8937.c | 2 ++
- 1 file changed, 2 insertions(+)
+ drivers/interconnect/qcom/msm8937.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/interconnect/qcom/msm8937.c b/drivers/interconnect/qcom/msm8937.c
-index a9a84f276..0645e90f7 100644
+index a9a84f276..365b823d7 100644
 --- a/drivers/interconnect/qcom/msm8937.c
 +++ b/drivers/interconnect/qcom/msm8937.c
 @@ -1201,6 +1201,7 @@ static const struct qcom_icc_desc msm8937_bimc = {
@@ -23,14 +31,19 @@ index a9a84f276..0645e90f7 100644
  };
  
  static struct qcom_icc_node * const msm8937_pcnoc_nodes[] = {
-@@ -1301,6 +1302,7 @@ static const struct qcom_icc_desc msm8937_snoc = {
- 	.bus_clk_desc = &bus_1_clk,
+@@ -1298,7 +1299,11 @@ static const struct qcom_icc_desc msm8937_snoc = {
+ 	.type = QCOM_ICC_NOC,
+ 	.nodes = msm8937_snoc_nodes,
+ 	.num_nodes = ARRAY_SIZE(msm8937_snoc_nodes),
+-	.bus_clk_desc = &bus_1_clk,
++	/*
++	 * Do not scale bus_1_clk on snoc until WCNSS votes on SNOC;
++	 * icc_sync_state() would otherwise drop SNOC to 0 or 19.2 MHz,
++	 * starving WCNSS and triggering a Dog bark timeout crash loop.
++	 */
  	.regmap_cfg = &msm8937_snoc_regmap_config,
  	.qos_offset = 0x7000,
-+	.keep_alive = true,
  };
- 
- static struct qcom_icc_node * const msm8937_snoc_mm_nodes[] = {
 -- 
 2.56.1
 
