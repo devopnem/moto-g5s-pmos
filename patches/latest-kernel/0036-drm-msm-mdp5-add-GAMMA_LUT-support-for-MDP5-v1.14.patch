@@ -5,7 +5,8 @@ Subject: [PATCH] drm/msm/mdp5: add GAMMA_LUT support for MDP5 v1.14
 
 Enable DRM GAMMA_LUT color management on MDP5 CRTCs backed by a DSPP
 on MDP5 v1.7+ hardware (including MSM8937 MDP5 v1.14) using the 1024-entry
-10-bit DSPP PGC LUT at GC_BASE (0x2b0).
+10-bit DSPP PGC LUT at dspp.base + 0x17c0 (MDSS PP v3 layout; mdp5.xml's
+0x2b0 GC_BASE is only valid for pre-v1.7 MDP5).
 
 Program the 512 packed 32-bit entries per channel using the Qualcomm DSPP
 PGC channel mapping (C0=Green, C1=Blue, C2=Red), trigger LUT swap and
@@ -16,11 +17,11 @@ modeset/DPMS wake when color_mgmt_changed is false.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c | 108 ++++++++++++++++++++++
- 1 file changed, 108 insertions(+)
+ drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c | 109 ++++++++++++++++++++++
+ 1 file changed, 109 insertions(+)
 
 diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
-index 1e1fff373..2837c2a11 100644
+index 1e1fff373..7b41880ef 100644
 --- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
 +++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_crtc.c
 @@ -9,6 +9,7 @@
@@ -68,19 +69,17 @@ index 1e1fff373..2837c2a11 100644
  /*
   * flush updates, to make sure hw is updated to new scanout fb,
   * so that we can safely queue unref to current fb (ie. next
-@@ -131,6 +155,11 @@ static u32 crtc_flush_all(struct drm_crtc *crtc)
+@@ -131,6 +155,9 @@ static u32 crtc_flush_all(struct drm_crtc *crtc)
  	if (r_mixer)
  		flush_mask |= mdp_ctl_flush_mask_lm(r_mixer->lm);
  
-+	if ((crtc->state->color_mgmt_changed ||
-+	     drm_atomic_crtc_needs_modeset(crtc->state)) &&
-+	    mixer->dspp >= 0)
++	if (crtc->state->color_mgmt_changed && mixer->dspp >= 0)
 +		flush_mask |= mdp_ctl_flush_mask_dspp(mixer->dspp);
 +
  	return crtc_flush(crtc, flush_mask);
  }
  
-@@ -792,6 +821,68 @@ static void mdp5_crtc_atomic_begin(struct drm_crtc *crtc,
+@@ -792,6 +819,67 @@ static void mdp5_crtc_atomic_begin(struct drm_crtc *crtc,
  	DBG("%s: begin", crtc->name);
  }
  
@@ -94,8 +93,7 @@ index 1e1fff373..2837c2a11 100644
 +	u32 gc_base;
 +	int i;
 +
-+	if (!crtc->state->color_mgmt_changed &&
-+	    !drm_atomic_crtc_needs_modeset(crtc->state))
++	if (!crtc->state->color_mgmt_changed)
 +		return;
 +
 +	if (!mixer || mixer->dspp < 0 || mixer->dspp >= hw_cfg->dspp.count)
@@ -125,18 +123,18 @@ index 1e1fff373..2837c2a11 100644
 +	for (i = 0; i < MDP5_DSPP_PGC_TBL_LEN; i++) {
 +		u32 even, odd;
 +
-+		even = drm_color_lut_extract(lut[i * 2].green, 10);
-+		odd = drm_color_lut_extract(lut[i * 2 + 1].green, 10);
++		even = (lut[i * 2].green >> 6) & 0x3ff;
++		odd = (lut[i * 2 + 1].green >> 6) & 0x3ff;
 +		mdp5_write(mdp5_kms, gc_base + MDP5_DSPP_PGC_C0_DATA_OFF,
 +			   even | (odd << 16));
 +
-+		even = drm_color_lut_extract(lut[i * 2].blue, 10);
-+		odd = drm_color_lut_extract(lut[i * 2 + 1].blue, 10);
++		even = (lut[i * 2].blue >> 6) & 0x3ff;
++		odd = (lut[i * 2 + 1].blue >> 6) & 0x3ff;
 +		mdp5_write(mdp5_kms, gc_base + MDP5_DSPP_PGC_C1_DATA_OFF,
 +			   even | (odd << 16));
 +
-+		even = drm_color_lut_extract(lut[i * 2].red, 10);
-+		odd = drm_color_lut_extract(lut[i * 2 + 1].red, 10);
++		even = (lut[i * 2].red >> 6) & 0x3ff;
++		odd = (lut[i * 2 + 1].red >> 6) & 0x3ff;
 +		mdp5_write(mdp5_kms, gc_base + MDP5_DSPP_PGC_C2_DATA_OFF,
 +			   even | (odd << 16));
 +	}
@@ -149,7 +147,7 @@ index 1e1fff373..2837c2a11 100644
  static void mdp5_crtc_atomic_flush(struct drm_crtc *crtc,
  				   struct drm_atomic_commit *state)
  {
-@@ -819,6 +910,7 @@ static void mdp5_crtc_atomic_flush(struct drm_crtc *crtc,
+@@ -819,6 +907,7 @@ static void mdp5_crtc_atomic_flush(struct drm_crtc *crtc,
  		return;
  
  	blend_setup(crtc);
@@ -157,7 +155,7 @@ index 1e1fff373..2837c2a11 100644
  
  	/* PP_DONE irq is only used by command mode for now.
  	 * It is better to request pending before FLUSH and START trigger
-@@ -1355,5 +1447,21 @@ struct drm_crtc *mdp5_crtc_init(struct drm_device *dev,
+@@ -1355,5 +1444,18 @@ struct drm_crtc *mdp5_crtc_init(struct drm_device *dev,
  
  	drm_crtc_helper_add(crtc, &mdp5_crtc_helper_funcs);
  
@@ -169,16 +167,12 @@ index 1e1fff373..2837c2a11 100644
 +		if (mdp5_cfg_get_hw_rev(mdp5_kms->cfg) >= 7 &&
 +		    hw_cfg->dspp.count > 0 &&
 +		    id < hw_cfg->lm.count &&
-+		    hw_cfg->lm.instances[id].dspp >= 0) {
-+			drm_mode_crtc_set_gamma_size(crtc,
-+						     MDP5_DSPP_PGC_ENTRIES);
++		    hw_cfg->lm.instances[id].dspp >= 0)
 +			drm_crtc_enable_color_mgmt(crtc, 0, false,
 +						   MDP5_DSPP_PGC_ENTRIES);
-+		}
 +	}
 +
  	return crtc;
  }
 -- 
 2.56.1
-

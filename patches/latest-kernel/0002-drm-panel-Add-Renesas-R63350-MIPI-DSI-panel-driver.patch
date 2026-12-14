@@ -17,15 +17,15 @@ Signed-off-by: Devon Openheim <devopenm@proton.me>
  MAINTAINERS                                  |   1 +
  drivers/gpu/drm/panel/Kconfig                |  13 +
  drivers/gpu/drm/panel/Makefile               |   1 +
- drivers/gpu/drm/panel/panel-renesas-r63350.c | 255 +++++++++++++++++++
- 4 files changed, 270 insertions(+)
+ drivers/gpu/drm/panel/panel-renesas-r63350.c | 263 +++++++++++++++++++
+ 4 files changed, 278 insertions(+)
  create mode 100644 drivers/gpu/drm/panel/panel-renesas-r63350.c
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 2c38ad8dc..fb16e80e7 100644
+index d08106ed7..dff9a7a19 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -8660,6 +8660,7 @@ DRM DRIVER FOR RENESAS R63350 PANELS
+@@ -8650,6 +8650,7 @@ DRM DRIVER FOR RENESAS R63350 PANELS
  M:	Devon Openheim <devopenm@proton.me>
  S:	Maintained
  F:	Documentation/devicetree/bindings/display/panel/renesas,r63350.yaml
@@ -332,4 +332,3 @@ index 000000000..9e7295730
 +MODULE_LICENSE("GPL");
 -- 
 2.56.1
-
