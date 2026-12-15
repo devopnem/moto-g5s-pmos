@@ -40,7 +40,7 @@ jobs:
                 abuild-keygen -a -n -i
 
                 git clone --depth 1 --filter=blob:none --sparse --branch \"$APORTS_REF\" \
-                  https://gitlab.alpinelinux.org/alpine/aports.git ~/aports
+                  https://github.com/alpinelinux/aports.git ~/aports
                 cd ~/aports
                 git sparse-checkout set community/calls
                 cd community/calls
