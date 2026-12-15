@@ -222,7 +222,7 @@ index f8845a9..66bccb7 100644
 +static void
 +phone_numbers_changed_cb (CallsContactsRow *self)
 +{
-+  g_autoptr (GeeIterator) phone_iter = NULL;
++  GeeIterator *phone_iter = NULL;
 +  g_autoptr (GeeSet) phone_numbers = NULL;
 +
 +  clear_phone_numbers (self);
