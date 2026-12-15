@@ -1,0 +1,156 @@
+From: Devon Openheim <devopenm@proton.me>
+Date: Tue, 15 Dec 2026 04:30:00 +0100
+Subject: [PATCH] regulator: qcom-labibb: disable OCP IRQ while regulator is disabled
+
+On PMI8950/PMI8998, the LAB over-current protection (OCP) interrupt is
+configured as a level-low interrupt on VREG_OK (REG_LABIBB_STATUS1 bit 7).
+Because qcom_labibb_set_ocp() leaves REG_LABIBB_INT_EN_SET enabled across
+regulator disable/enable transitions, VREG_OK drops to 0 whenever LAB is
+disabled (for example when the display blanks) and the PMIC continuously
+asserts the level-low OCP interrupt.
+
+qcom_labibb_ocp_isr() sees !ops->is_enabled() and returns IRQ_HANDLED
+without masking the hardware interrupt, causing an infinite interrupt storm
+(~12,000 IRQs/sec on MSM8937/PMI8950) that pins CPU0 out of idle and drains
+the battery while the display is off.
+
+Fix this by gating the hardware OCP interrupt on the regulator's enabled
+state:
+- Only enable the hardware OCP interrupt in qcom_labibb_set_ocp() if the
+  regulator is already enabled; otherwise explicitly mask it.
+- Mask the hardware OCP interrupt before disabling the regulator in
+  qcom_labibb_disable(), and mask it defensively in qcom_labibb_ocp_isr()
+  and qcom_labibb_ocp_recovery_worker() if the regulator is disabled.
+- In qcom_labibb_enable(), wait for VREG_OK to settle (up to enable_time)
+  before re-enabling the hardware OCP interrupt so normal soft-start does
+  not trigger spurious OCP events.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/regulator/qcom-labibb-regulator.c | 72 +++++++++++++++++++++--
+ 1 file changed, 68 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/regulator/qcom-labibb-regulator.c b/drivers/regulator/qcom-labibb-regulator.c
+index 111111111111..222222222222 100644
+--- a/drivers/regulator/qcom-labibb-regulator.c
++++ b/drivers/regulator/qcom-labibb-regulator.c
+@@ -96,6 +96,7 @@ struct labibb_regulator {
+ 	int				ocp_irq;
+ 	int				ocp_irq_count;
+ 	int				fatal_count;
++	bool				ocp_enabled;
+ };
+ 
+ struct labibb_regulator_data {
+@@ -186,6 +187,14 @@ static void qcom_labibb_ocp_recovery_worker(struct work_struct *work)
+ 			    ocp_recovery_work.work);
+ 	ops = vreg->rdev->desc->ops;
+ 
++	if (!ops->is_enabled(vreg->rdev)) {
++		qcom_labibb_ocp_hw_disable(vreg->rdev);
++		vreg->ocp_irq_count = 0;
++		vreg->fatal_count = 0;
++		enable_irq(vreg->ocp_irq);
++		return;
++	}
++
+ 	if (vreg->ocp_irq_count >= LABIBB_MAX_OCP_COUNT) {
+ 		/*
+ 		 * If we tried to disable the regulator multiple times but
+@@ -259,8 +268,10 @@ static irqreturn_t qcom_labibb_ocp_isr(int irq, void *chip)
+ 	int ret;
+ 
+ 	/* If the regulator is not enabled, this is a fake event */
+-	if (!ops->is_enabled(vreg->rdev))
++	if (!ops->is_enabled(vreg->rdev)) {
++		qcom_labibb_ocp_hw_disable(vreg->rdev);
+ 		return IRQ_HANDLED;
++	}
+ 
+ 	/* If we tried to recover for too many times it's not getting better */
+ 	if (vreg->ocp_irq_count > LABIBB_MAX_OCP_COUNT)
+@@ -365,13 +376,22 @@ static int qcom_labibb_set_ocp(struct regulator_dev *rdev, int lim,
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = qcom_labibb_ocp_hw_enable(rdev);
++	if (regulator_is_enabled_regmap(rdev) > 0)
++		ret = qcom_labibb_ocp_hw_enable(rdev);
++	else
++		ret = qcom_labibb_ocp_hw_disable(rdev);
+ 	if (ret)
+ 		return ret;
+ 
+-	return devm_request_threaded_irq(vreg->dev, vreg->ocp_irq, NULL,
+-					 qcom_labibb_ocp_isr, irq_flags,
+-					 ocp_irq_name, vreg);
++	ret = devm_request_threaded_irq(vreg->dev, vreg->ocp_irq, NULL,
++					qcom_labibb_ocp_isr, irq_flags,
++					ocp_irq_name, vreg);
++	if (ret)
++		return ret;
++
++	vreg->ocp_enabled = true;
++
++	return 0;
+ }
+ 
+ /**
+@@ -672,9 +692,52 @@ static int qcom_labibb_of_parse_cb(struct device_node *np,
+ 	return 0;
+ }
+ 
++static int qcom_labibb_enable(struct regulator_dev *rdev)
++{
++	struct labibb_regulator *vreg = rdev_get_drvdata(rdev);
++	unsigned int status;
++	int ret;
++
++	ret = regulator_enable_regmap(rdev);
++	if (ret)
++		return ret;
++
++	if (vreg->ocp_enabled) {
++		/*
++		 * Wait for VREG_OK to assert during soft-start before
++		 * re-enabling the level-low OCP interrupt; if it times out,
++		 * enabling OCP will still catch a real fault.
++		 */
++		regmap_read_poll_timeout(rdev->regmap,
++					 vreg->base + REG_LABIBB_STATUS1,
++					 status,
++					 status & LABIBB_STATUS1_VREG_OK_BIT,
++					 200, vreg->desc.enable_time);
++		ret = qcom_labibb_ocp_hw_enable(rdev);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
++static int qcom_labibb_disable(struct regulator_dev *rdev)
++{
++	struct labibb_regulator *vreg = rdev_get_drvdata(rdev);
++	int ret;
++
++	if (vreg->ocp_enabled) {
++		ret = qcom_labibb_ocp_hw_disable(rdev);
++		if (ret)
++			return ret;
++	}
++
++	return regulator_disable_regmap(rdev);
++}
++
+ static const struct regulator_ops qcom_labibb_ops = {
+-	.enable			= regulator_enable_regmap,
+-	.disable		= regulator_disable_regmap,
++	.enable			= qcom_labibb_enable,
++	.disable		= qcom_labibb_disable,
+ 	.is_enabled		= regulator_is_enabled_regmap,
+ 	.set_voltage_sel	= regulator_set_voltage_sel_regmap,
+ 	.get_voltage_sel	= regulator_get_voltage_sel_regmap,
+-- 
+2.56.1
+
