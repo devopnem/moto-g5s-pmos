@@ -30,7 +30,7 @@ on:
       kernel_ref:
         description: "Mainline ref: 'latest' = torvalds master HEAD, 'latest-tag' = newest torvalds tag (may be -rc), or a literal sha/tag/branch (e.g. v7.4-rc1)"
         required: false
-        default: "latest"
+        default: "v7.4-rc7"
         type: string
       patch_mode:
         description: "strict = fail if any patch doesn't apply; report = skip failing patches and build anyway"
@@ -217,7 +217,7 @@ jobs:
             ~/.local/var/pmbootstrap/cache_ccache_aarch64
             ~/.local/var/pmbootstrap/cache_ccache_x86_64
             ~/.local/var/pmbootstrap/cache_distfiles
-          key: pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-pmaports-${{ steps.clones.outputs.pmaports_sha }}-pmb-${{ steps.clones.outputs.pmbootstrap_sha }}
+          key: pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-pmaports-${{ steps.clones.outputs.pmaports_sha }}-pmb-${{ steps.clones.outputs.pmbootstrap_sha }}-${{ steps.kernel.outputs.ref_short }}
           restore-keys: |
             pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-pmaports-${{ steps.clones.outputs.pmaports_sha }}-
             pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-
