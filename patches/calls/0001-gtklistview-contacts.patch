@@ -1,0 +1,524 @@
+diff --git a/src/calls-contacts-box.c b/src/calls-contacts-box.c
+index 064bb5f..7c4120e 100644
+--- a/src/calls-contacts-box.c
++++ b/src/calls-contacts-box.c
+@@ -37,14 +37,15 @@ struct _CallsContactsBox {
+   GtkWidget        *child;
+ 
+   GtkWidget        *search_entry;
+-  GtkWidget        *contacts_frame;
+-  GtkWidget        *contacts_listbox;
++  GtkWidget        *stack;
++  GtkWidget        *contacts_listview;
+   GtkWidget        *placeholder_empty;
+ 
+   GListStore       *contacts_list;
+   GtkCustomSorter  *contacts_sorter;
+   FolksSimpleQuery *search_query;
+   GtkCustomFilter  *search_filter;
++  GtkNoSelection   *selection_model;
+ };
+ 
+ G_DEFINE_TYPE (CallsContactsBox, calls_contacts_box, ADW_TYPE_BIN);
+@@ -71,31 +72,55 @@ contacts_filter_func (FolksIndividual *item,
+ 
+ 
+ static void
+-adjust_style (CallsContactsBox *self, GtkWidget *widget)
++update_placeholder_cb (CallsContactsBox *self)
+ {
+-  g_return_if_fail (CALLS_IS_CONTACTS_BOX (self));
+-
+-  if (gtk_widget_get_mapped (widget)) {
+-    gtk_widget_set_vexpand (self->contacts_frame, TRUE);
+-    gtk_widget_add_css_class (self->contacts_listbox, "no-background");
+-  } else {
+-    gtk_widget_set_vexpand (self->contacts_frame, FALSE);
+-    gtk_widget_remove_css_class (self->contacts_listbox, "no-background");
+-  }
++  g_assert (CALLS_IS_CONTACTS_BOX (self));
++
++  if (g_list_model_get_n_items (G_LIST_MODEL (self->selection_model)) == 0)
++    gtk_stack_set_visible_child_name (GTK_STACK (self->stack), "empty");
++  else
++    gtk_stack_set_visible_child_name (GTK_STACK (self->stack), "list");
+ }
+ 
+ static void
+-header_cb (GtkListBoxRow *row,
+-           GtkListBoxRow *before)
++contacts_list_setup_cb (GtkSignalListItemFactory *factory,
++                        GtkListItem              *list_item,
++                        gpointer                  user_data)
+ {
+-  if (!before) {
+-    gtk_list_box_row_set_header (row, NULL);
+-    return;
+-  }
++  GtkWidget *row = calls_contacts_row_new (NULL);
++
++  gtk_list_item_set_activatable (list_item, FALSE);
++  gtk_list_item_set_selectable (list_item, FALSE);
++  gtk_list_item_set_child (list_item, row);
++}
++
++static void
++contacts_list_bind_cb (GtkSignalListItemFactory *factory,
++                       GtkListItem              *list_item,
++                       gpointer                  user_data)
++{
++  CallsContactsRow *row = CALLS_CONTACTS_ROW (gtk_list_item_get_child (list_item));
++  FolksIndividual *item = FOLKS_INDIVIDUAL (gtk_list_item_get_item (list_item));
++
++  calls_contacts_row_set_item (row, item);
++}
+ 
++static void
++contacts_list_unbind_cb (GtkSignalListItemFactory *factory,
++                         GtkListItem              *list_item,
++                         gpointer                  user_data)
++{
++  CallsContactsRow *row = CALLS_CONTACTS_ROW (gtk_list_item_get_child (list_item));
++
++  calls_contacts_row_set_item (row, NULL);
++}
+ 
+-  if (!gtk_list_box_row_get_header (row))
+-    gtk_list_box_row_set_header (row, gtk_separator_new (GTK_ORIENTATION_HORIZONTAL));
++static void
++contacts_list_teardown_cb (GtkSignalListItemFactory *factory,
++                           GtkListItem              *list_item,
++                           gpointer                  user_data)
++{
++  gtk_list_item_set_child (list_item, NULL);
+ }
+ 
+ static void
+@@ -159,9 +184,15 @@ calls_contacts_box_dispose (GObject *object)
+ {
+   CallsContactsBox *self = CALLS_CONTACTS_BOX (object);
+ 
+-  GtkWidget *child = self->child;
++  g_clear_object (&self->contacts_list);
++  g_clear_object (&self->contacts_sorter);
++  g_clear_object (&self->search_query);
++  g_clear_object (&self->search_filter);
++  g_clear_object (&self->selection_model);
++
++  g_clear_pointer (&self->child, gtk_widget_unparent);
+ 
+-  g_clear_pointer (&child, gtk_widget_unparent);
++  G_OBJECT_CLASS (calls_contacts_box_parent_class)->dispose (object);
+ }
+ 
+ 
+@@ -175,8 +206,8 @@ calls_contacts_box_class_init (CallsContactsBoxClass *klass)
+ 
+   gtk_widget_class_set_template_from_resource (widget_class, "/org/gnome/Calls/ui/contacts-box.ui");
+   gtk_widget_class_bind_template_child (widget_class, CallsContactsBox, child);
+-  gtk_widget_class_bind_template_child (widget_class, CallsContactsBox, contacts_listbox);
+-  gtk_widget_class_bind_template_child (widget_class, CallsContactsBox, contacts_frame);
++  gtk_widget_class_bind_template_child (widget_class, CallsContactsBox, stack);
++  gtk_widget_class_bind_template_child (widget_class, CallsContactsBox, contacts_listview);
+   gtk_widget_class_bind_template_child (widget_class, CallsContactsBox, search_entry);
+   gtk_widget_class_bind_template_child (widget_class, CallsContactsBox, placeholder_empty);
+ }
+@@ -188,6 +219,7 @@ calls_contacts_box_init (CallsContactsBox *self)
+   CallsContactsProvider *contacts_provider;
+   GtkSortListModel *sorted_contacts;
+   GtkFilterListModel *filtered_contacts;
++  GtkListItemFactory *factory;
+ 
+   g_autoptr (GeeCollection) individuals = NULL;
+   gchar* query_fields[] = { "alias",
+@@ -206,20 +238,26 @@ calls_contacts_box_init (CallsContactsBox *self)
+   self->search_query = folks_simple_query_new ("", query_fields, G_N_ELEMENTS (query_fields));
+   self->search_filter = gtk_custom_filter_new ((GtkCustomFilterFunc) contacts_filter_func, self, NULL);
+   filtered_contacts = gtk_filter_list_model_new (G_LIST_MODEL (sorted_contacts), GTK_FILTER (g_object_ref (self->search_filter)));
++  gtk_filter_list_model_set_incremental (filtered_contacts, TRUE);
+ 
+-  gtk_list_box_bind_model (GTK_LIST_BOX (self->contacts_listbox),
+-                           G_LIST_MODEL (filtered_contacts),
+-                           (GtkListBoxCreateWidgetFunc) calls_contacts_row_new,
+-                           NULL,
+-                           NULL);
++  self->selection_model = gtk_no_selection_new (G_LIST_MODEL (filtered_contacts));
+ 
+-  gtk_list_box_set_header_func (GTK_LIST_BOX (self->contacts_listbox),
+-                                (GtkListBoxUpdateHeaderFunc) header_cb,
+-                                NULL,
+-                                NULL);
++  factory = gtk_signal_list_item_factory_new ();
++  g_signal_connect (factory, "setup", G_CALLBACK (contacts_list_setup_cb), NULL);
++  g_signal_connect (factory, "bind", G_CALLBACK (contacts_list_bind_cb), NULL);
++  g_signal_connect (factory, "unbind", G_CALLBACK (contacts_list_unbind_cb), NULL);
++  g_signal_connect (factory, "teardown", G_CALLBACK (contacts_list_teardown_cb), NULL);
+ 
+-  g_signal_connect_swapped (self->placeholder_empty, "map", G_CALLBACK (adjust_style), self);
+-  g_signal_connect_swapped (self->placeholder_empty, "unmap", G_CALLBACK (adjust_style), self);
++  gtk_list_view_set_model (GTK_LIST_VIEW (self->contacts_listview),
++                           GTK_SELECTION_MODEL (self->selection_model));
++  gtk_list_view_set_factory (GTK_LIST_VIEW (self->contacts_listview), factory);
++  g_object_unref (factory);
++
++  g_signal_connect_swapped (self->selection_model,
++                            "items-changed",
++                            G_CALLBACK (update_placeholder_cb),
++                            self);
++  update_placeholder_cb (self);
+ 
+   contacts_provider = calls_manager_get_contacts_provider (calls_manager_get_default ());
+   individuals = calls_contacts_provider_get_individuals (contacts_provider);
+diff --git a/src/calls-contacts-row.c b/src/calls-contacts-row.c
+index f8845a9..66bccb7 100644
+--- a/src/calls-contacts-row.c
++++ b/src/calls-contacts-row.c
+@@ -17,7 +17,7 @@
+ #include "calls-contacts-provider.h"
+ 
+ struct _CallsContactsRow {
+-  GtkListBoxRow    parent_instance;
++  AdwBin           parent_instance;
+ 
+   GtkWidget       *avatar;
+   GtkWidget       *title;
+@@ -28,7 +28,7 @@ struct _CallsContactsRow {
+   FolksIndividual *item;
+ };
+ 
+-G_DEFINE_TYPE (CallsContactsRow, calls_contacts_row, GTK_TYPE_LIST_BOX_ROW)
++G_DEFINE_TYPE (CallsContactsRow, calls_contacts_row, ADW_TYPE_BIN)
+ 
+ 
+ static void
+@@ -60,18 +60,41 @@ insert_phonenumber (CallsContactsRow *self,
+ }
+ 
+ static void
+-phone_numbers_changed_cb (CallsContactsRow *self)
++display_name_changed_cb (CallsContactsRow *self)
+ {
+-  GeeIterator *phone_iter;
++  const char *display_name = NULL;
++
++  if (self->item)
++    display_name = folks_individual_get_display_name (self->item);
+ 
+-  g_autoptr (GeeSet) phone_numbers;
++  gtk_label_set_label (GTK_LABEL (self->title), display_name ? display_name : "");
++  adw_avatar_set_text (ADW_AVATAR (self->avatar), display_name);
++}
+ 
++static void
++clear_phone_numbers (CallsContactsRow *self)
++{
+   while (gtk_grid_get_child_at (GTK_GRID (self->grid), 1, 1) != NULL) {
+     gtk_grid_remove_row (GTK_GRID (self->grid), 1);
+   }
+-
+   self->n_phonenumbers = 1;
++}
++
++static void
++phone_numbers_changed_cb (CallsContactsRow *self)
++{
++  g_autoptr (GeeIterator) phone_iter = NULL;
++  g_autoptr (GeeSet) phone_numbers = NULL;
++
++  clear_phone_numbers (self);
++
++  if (self->item == NULL)
++    return;
++
+   g_object_get (self->item, "phone-numbers", &phone_numbers, NULL);
++  if (phone_numbers == NULL)
++    return;
++
+   phone_iter = gee_iterable_iterator (GEE_ITERABLE (phone_numbers));
+ 
+   while (gee_iterator_next (phone_iter)) {
+@@ -95,20 +118,29 @@ avatar_changed_cb (CallsContactsRow *self)
+   g_autoptr (GdkTexture) icon = NULL;
+   g_autoptr (GError) error = NULL;
+ 
++  if (self->item == NULL) {
++    adw_avatar_set_custom_image (ADW_AVATAR (self->avatar), NULL);
++    return;
++  }
++
+   g_assert (FOLKS_IS_INDIVIDUAL (self->item));
+ 
+   avatar_details = FOLKS_AVATAR_DETAILS (self->item);
+-  if (avatar_details == NULL)
++  if (avatar_details == NULL) {
++    adw_avatar_set_custom_image (ADW_AVATAR (self->avatar), NULL);
+     return;
++  }
+ 
+   loadable_icon = folks_avatar_details_get_avatar (avatar_details);
+   if (!G_IS_FILE_ICON (loadable_icon)) {
++    adw_avatar_set_custom_image (ADW_AVATAR (self->avatar), NULL);
+     return;
+   }
+ 
+   icon = gdk_texture_new_from_file (g_file_icon_get_file (G_FILE_ICON (loadable_icon)), &error);
+   if (icon == NULL) {
+-    g_print ("Failed to load avatar icon: %s", error->message);
++    g_warning ("Failed to load avatar icon: %s", error->message);
++    adw_avatar_set_custom_image (ADW_AVATAR (self->avatar), NULL);
+     return;
+   }
+ 
+@@ -120,7 +152,7 @@ calls_contacts_row_dispose (GObject *object)
+ {
+   CallsContactsRow *self = CALLS_CONTACTS_ROW (object);
+ 
+-  g_clear_object (&self->item);
++  calls_contacts_row_set_item (self, NULL);
+ 
+   G_OBJECT_CLASS (calls_contacts_row_parent_class)->dispose (object);
+ }
+@@ -152,33 +184,53 @@ calls_contacts_row_new (FolksIndividual *item)
+ {
+   CallsContactsRow *self;
+ 
+-  g_return_val_if_fail (FOLKS_IS_INDIVIDUAL (item), NULL);
++  g_return_val_if_fail (item == NULL || FOLKS_IS_INDIVIDUAL (item), NULL);
+ 
+   self = g_object_new (CALLS_TYPE_CONTACTS_ROW, NULL);
+-  self->item = g_object_ref (item);
++  if (item)
++    calls_contacts_row_set_item (self, item);
+ 
+-  g_object_bind_property (item, "display-name",
+-                          self->title, "label",
+-                          G_BINDING_SYNC_CREATE);
++  return GTK_WIDGET (self);
++}
+ 
+-  g_object_bind_property (item, "display-name",
+-                          self->avatar, "text",
+-                          G_BINDING_SYNC_CREATE);
+ 
+-  g_signal_connect_object (item,
+-                           "notify::phone-numbers",
+-                           G_CALLBACK (phone_numbers_changed_cb),
+-                           self, G_CONNECT_SWAPPED);
++void
++calls_contacts_row_set_item (CallsContactsRow *self,
++                             FolksIndividual  *item)
++{
++  g_return_if_fail (CALLS_IS_CONTACTS_ROW (self));
++  g_return_if_fail (item == NULL || FOLKS_IS_INDIVIDUAL (item));
+ 
+-  g_signal_connect_object (item,
+-                           "notify::avatar",
+-                           G_CALLBACK (avatar_changed_cb),
+-                           self, G_CONNECT_SWAPPED);
++  if (self->item == item)
++    return;
+ 
++  if (self->item) {
++    g_signal_handlers_disconnect_by_data (self->item, self);
++    g_clear_object (&self->item);
++  }
++
++  if (item) {
++    self->item = g_object_ref (item);
++
++    g_signal_connect_object (item,
++                             "notify::display-name",
++                             G_CALLBACK (display_name_changed_cb),
++                             self, G_CONNECT_SWAPPED);
++
++    g_signal_connect_object (item,
++                             "notify::phone-numbers",
++                             G_CALLBACK (phone_numbers_changed_cb),
++                             self, G_CONNECT_SWAPPED);
++
++    g_signal_connect_object (item,
++                             "notify::avatar",
++                             G_CALLBACK (avatar_changed_cb),
++                             self, G_CONNECT_SWAPPED);
++  }
++
++  display_name_changed_cb (self);
+   avatar_changed_cb (self);
+   phone_numbers_changed_cb (self);
+-
+-  return GTK_WIDGET (self);
+ }
+ 
+ 
+diff --git a/src/calls-contacts-row.h b/src/calls-contacts-row.h
+index 11464c8..0fc8dba 100644
+--- a/src/calls-contacts-row.h
++++ b/src/calls-contacts-row.h
+@@ -12,6 +12,7 @@
+ 
+ #pragma once
+ 
++#include <adwaita.h>
+ #include <gtk/gtk.h>
+ #include <folks/folks.h>
+ 
+@@ -19,9 +20,11 @@ G_BEGIN_DECLS
+ 
+ #define CALLS_TYPE_CONTACTS_ROW (calls_contacts_row_get_type ())
+ 
+-G_DECLARE_FINAL_TYPE (CallsContactsRow, calls_contacts_row, CALLS, CONTACTS_ROW, GtkListBoxRow)
++G_DECLARE_FINAL_TYPE (CallsContactsRow, calls_contacts_row, CALLS, CONTACTS_ROW, AdwBin)
+ 
+ GtkWidget       *calls_contacts_row_new      (FolksIndividual  *item);
++void             calls_contacts_row_set_item (CallsContactsRow *self,
++                                              FolksIndividual  *item);
+ FolksIndividual *calls_contacts_row_get_item (CallsContactsRow *self);
+ 
+ G_END_DECLS
+diff --git a/src/ui/contacts-box.ui b/src/ui/contacts-box.ui
+index 8467a1a..3be307f 100644
+--- a/src/ui/contacts-box.ui
++++ b/src/ui/contacts-box.ui
+@@ -24,38 +24,35 @@
+           </object>
+         </child>
+         <property name="content">
+-          <object class="GtkScrolledWindow">
+-            <property name="hexpand">True</property>
+-            <property name="vexpand">True</property>
++          <object class="GtkStack" id="stack">
+             <child>
+-              <object class="AdwClamp">
+-                <child>
+-                  <object class="GtkBox">
+-                    <property name="orientation">vertical</property>
+-                    <property name="spacing">12</property>
+-                    <property name="margin-top">12</property>
+-                    <property name="margin-bottom">32</property>
+-                    <property name="margin-start">12</property>
+-                    <property name="margin-end">12</property>
++              <object class="GtkStackPage">
++                <property name="name">list</property>
++                <property name="child">
++                  <object class="GtkScrolledWindow">
++                    <property name="hexpand">True</property>
++                    <property name="vexpand">True</property>
+                     <child>
+-                      <object class="GtkFrame" id="contacts_frame">
+-                        <property name="child">
+-                          <object class="GtkListBox" id="contacts_listbox">
+-                            <child type="placeholder">
+-                              <object class="AdwStatusPage" id="placeholder_empty">
+-                                <property name="icon_name">edit-find-symbolic</property>
+-                                <property name="title" translatable="yes">No Contacts Found</property>
+-                              </object>
+-                            </child>
+-                            <style>
+-                              <class name="boxed-list"/>
+-                            </style>
+-                          </object>
+-                        </property>
++                      <object class="GtkListView" id="contacts_listview">
++                        <property name="show-separators">True</property>
++                        <style>
++                          <class name="no-background"/>
++                        </style>
+                       </object>
+                     </child>
+                   </object>
+-                </child>
++                </property>
++              </object>
++            </child>
++            <child>
++              <object class="GtkStackPage">
++                <property name="name">empty</property>
++                <property name="child">
++                  <object class="AdwStatusPage" id="placeholder_empty">
++                    <property name="icon_name">edit-find-symbolic</property>
++                    <property name="title" translatable="yes">No Contacts Found</property>
++                  </object>
++                </property>
+               </object>
+             </child>
+           </object>
+diff --git a/src/ui/contacts-row.ui b/src/ui/contacts-row.ui
+index 0e1b87d..eb28229 100644
+--- a/src/ui/contacts-row.ui
++++ b/src/ui/contacts-row.ui
+@@ -1,40 +1,42 @@
+ <?xml version="1.0" encoding="UTF-8"?>
+ <interface>
+-  <template class="CallsContactsRow" parent="GtkListBoxRow">
+-    <property name="activatable">False</property>
+-    <property name="selectable">False</property>
++  <template class="CallsContactsRow" parent="AdwBin">
+     <property name="child">
+-      <object class="GtkGrid" id="grid">
+-        <property name="margin-start">6</property>
+-        <property name="margin-end">6</property>
+-        <property name="margin-top">6</property>
+-        <property name="margin-bottom">6</property>
+-        <property name="column-spacing">12</property>
+-        <property name="row-spacing">3</property>
++      <object class="AdwClamp">
+         <child>
+-          <object class="AdwAvatar" id="avatar">
+-            <property name="valign">center</property>
+-            <property name="size">36</property>
+-            <property name="show-initials">True</property>
+-            <layout>
+-              <property name="column">0</property>
+-              <property name="row">0</property>
+-            </layout>
+-          </object>
+-        </child>
+-        <child>
+-          <object class="GtkLabel" id="title">
+-            <property name="ellipsize">end</property>
+-            <property name="halign">start</property>
+-            <property name="hexpand">True</property>
+-            <property name="vexpand">True</property>
+-            <style>
+-              <class name="bold-label"/>
+-            </style>
+-            <layout>
+-              <property name="column">1</property>
+-              <property name="row">0</property>
+-            </layout>
++          <object class="GtkGrid" id="grid">
++            <property name="margin-start">12</property>
++            <property name="margin-end">12</property>
++            <property name="margin-top">6</property>
++            <property name="margin-bottom">6</property>
++            <property name="column-spacing">12</property>
++            <property name="row-spacing">3</property>
++            <child>
++              <object class="AdwAvatar" id="avatar">
++                <property name="valign">center</property>
++                <property name="size">36</property>
++                <property name="show-initials">True</property>
++                <layout>
++                  <property name="column">0</property>
++                  <property name="row">0</property>
++                </layout>
++              </object>
++            </child>
++            <child>
++              <object class="GtkLabel" id="title">
++                <property name="ellipsize">end</property>
++                <property name="halign">start</property>
++                <property name="hexpand">True</property>
++                <property name="vexpand">True</property>
++                <style>
++                  <class name="bold-label"/>
++                </style>
++                <layout>
++                  <property name="column">1</property>
++                  <property name="row">0</property>
++                </layout>
++              </object>
++            </child>
+           </object>
+         </child>
+       </object>
