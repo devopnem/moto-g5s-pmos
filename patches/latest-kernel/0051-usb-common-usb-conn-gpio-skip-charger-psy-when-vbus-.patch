@@ -1,0 +1,57 @@
+From 4b4e339e3586b4eb2b33448ee18c09366249237a Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Wed, 16 Dec 2026 03:53:59 +0100
+Subject: [PATCH] usb: common: usb-conn-gpio: skip charger psy when vbus-gpios
+ is absent
+
+When vbus-gpios is not provided (ID-only connectors), usb-conn-gpio sets
+vbus = id, locking last_role to USB_ROLE_DEVICE and reporting the
+usb-charger-* power supply as permanently online whenever no host cable
+is attached.
+
+On devices with a dedicated charger IC (such as PMI8950 qcom-smbchg-usb),
+this phantom online=1 USB supply causes UPower to report on-battery: no
+even when unplugged, preventing userspace power managers from triggering
+idle suspend.
+
+Skip usb_conn_psy_register() when !info->vbus_gpiod, and guard
+info->charger dereferences in usb_conn_detect_cable() (usb_conn_remove()
+already checks if (info->charger)).
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/usb/common/usb-conn-gpio.c | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/usb/common/usb-conn-gpio.c b/drivers/usb/common/usb-conn-gpio.c
+index 6850d45c1..00c9329fa 100644
+--- a/drivers/usb/common/usb-conn-gpio.c
++++ b/drivers/usb/common/usb-conn-gpio.c
+@@ -118,7 +118,8 @@ static void usb_conn_detect_cable(struct work_struct *work)
+ 		dev_dbg(info->dev, "vbus regulator is %s\n",
+ 			str_enabled_disabled(regulator_is_enabled(info->vbus)));
+ 
+-	power_supply_changed(info->charger);
++	if (info->charger)
++		power_supply_changed(info->charger);
+ }
+ 
+ static void usb_conn_queue_dwork(struct usb_conn_info *info,
+@@ -236,9 +237,11 @@ static int usb_conn_probe(struct platform_device *pdev)
+ 		return dev_err_probe(dev, PTR_ERR(info->role_sw),
+ 				     "failed to get role switch\n");
+ 
+-	ret = usb_conn_psy_register(info);
+-	if (ret)
+-		goto put_role_sw;
++	if (info->vbus_gpiod) {
++		ret = usb_conn_psy_register(info);
++		if (ret)
++			goto put_role_sw;
++	}
+ 
+ 	if (info->id_gpiod) {
+ 		info->id_irq = gpiod_to_irq(info->id_gpiod);
+-- 
+2.56.1
+
