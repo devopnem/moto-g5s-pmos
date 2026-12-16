@@ -1,0 +1,38 @@
+From b86fb67cc94c295e6a612c37c3d36597f7b1bdef Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Wed, 16 Dec 2026 10:04:45 +0100
+Subject: [PATCH] arm64: dts: qcom: msm8937: use mboxes for RPM smd-edge
+
+The qcom,ipc property is deprecated in favor of the mailbox framework.
+Replace qcom,ipc = <&apcs1 8 0> with mboxes = <&apcs1 0> on the RPM
+smd-edge node, matching msm8916.dtsi and msm8953.dtsi.
+
+The APCS IPC mailbox driver writes BIT(index) to the IPC register at
+offset 8 of the APCS region for msm8937, which uses the
+qcom,msm8939-apcs-kpss-global compatible. Mailbox index 0 therefore
+targets bit 0 of that register, the same doorbell described by the
+legacy qcom,ipc offset 8, bit 0.
+
+No functional change.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index 7de6447..2ff5dcd 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -318,7 +318,7 @@
+ 
+ 		smd-edge {
+ 			interrupts = <GIC_SPI 168 IRQ_TYPE_EDGE_RISING>;
+-			qcom,ipc = <&apcs1 8 0>;
++			mboxes = <&apcs1 0>;
+ 			qcom,smd-edge = <15>;
+ 
+ 			rpm_requests: rpm-requests {
+-- 
+2.56.1
+

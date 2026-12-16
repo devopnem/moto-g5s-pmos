@@ -1,0 +1,33 @@
+From: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Subject: [PATCH] mailbox: Don't log an error for a missing mboxes entry
+
+Since commit 8da4988b6e64 ("mailbox: Use dev_err when there is error"),
+a missing 'mboxes' entry is logged as an error, although qcom_smsm,
+qcom_smp2p, qcom_smd and mtk_crtc expect it and fall back.
+
+Log -ENOENT at debug level again. Other parse errors stay errors.
+
+Fixes: 8da4988b6e64 ("mailbox: Use dev_err when there is error")
+Suggested-by: Jassi Brar <jassisinghbrar@gmail.com>
+Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
+---
+ drivers/mailbox/mailbox.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/mailbox/mailbox.c b/drivers/mailbox/mailbox.c
+index efacd24a085d..d1389808045a 100644
+--- a/drivers/mailbox/mailbox.c
++++ b/drivers/mailbox/mailbox.c
+@@ -451,7 +451,11 @@ struct mbox_chan *mbox_request_channel(struct mbox_client *cl, int index)
+ 	ret = fwnode_property_get_reference_args(fwnode, "mboxes", "#mbox-cells",
+ 						 0, index, &fwspec);
+ 	if (ret) {
+-		dev_err(dev, "%s: can't parse \"%s\" property\n", __func__, "mboxes");
++		/* A missing entry may be expected: let the client decide. */
++		if (ret == -ENOENT)
++			dev_dbg(dev, "%s: can't parse \"%s\" property\n", __func__, "mboxes");
++		else
++			dev_err(dev, "%s: can't parse \"%s\" property\n", __func__, "mboxes");
+ 		return ERR_PTR(ret);
+ 	}
+ 
