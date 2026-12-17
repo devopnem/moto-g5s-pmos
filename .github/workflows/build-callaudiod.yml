@@ -1,0 +1,82 @@
+name: Build patched callaudiod APK (aarch64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      alpine_image:
+        description: "Alpine container image (e.g. alpine:edge)"
+        required: false
+        default: "alpine:edge"
+      aports_ref:
+        description: "Alpine aports git ref"
+        required: false
+        default: "master"
+
+jobs:
+  build-callaudiod:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build callaudiod aarch64 APK in Alpine container
+        run: |
+          mkdir -p out
+          docker run --rm \
+            -v "${{ github.workspace }}:/work" \
+            -e APORTS_REF="${{ inputs.aports_ref }}" \
+            "${{ inputs.alpine_image }}" \
+            sh -euo pipefail -c '
+              apk add --no-cache alpine-sdk git sudo
+
+              adduser -D builder
+              addgroup builder abuild
+              echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+              mkdir -p /work/out
+              chown -R builder:abuild /work/out
+
+              su - builder -c "
+                set -euo pipefail
+                abuild-keygen -a -n -i
+
+                git clone --depth 1 --filter=blob:none --sparse --branch \"$APORTS_REF\" \
+                  https://github.com/alpinelinux/aports.git ~/aports
+                cd ~/aports
+                git sparse-checkout set community/callaudiod
+                cd community/callaudiod
+
+                for p in /work/patches/callaudiod/*.patch; do
+                  [ -f \"\$p\" ] || continue
+                  cp \"\$p\" .
+                  base=\$(basename \"\$p\")
+                  printf \"\nsource=\\\"\\\$source %s\\\"\n\" \"\$base\" >> APKBUILD
+                done
+
+                sed -i \"s/^pkgrel=.*/pkgrel=99/\" APKBUILD
+                printf \"\noptions=\\\"\\\$options !check\\\"\n\" >> APKBUILD
+
+                abuild checksum
+                abuild -r -P /work/out
+              "
+
+              echo "=== Built packages ==="
+              ls -lh /work/out/community/aarch64/
+
+              for apk in /work/out/community/aarch64/callaudiod-[0-9]*.apk \
+                         /work/out/community/aarch64/callaudiocli-[0-9]*.apk \
+                         /work/out/community/aarch64/callaudiod-libs-[0-9]*.apk; do
+                [ -f "$apk" ] || continue
+                echo "=== Runtime dependencies (.PKGINFO) for $apk ==="
+                tar -xOf "$apk" .PKGINFO | grep -E "^(pkgname|pkgver|depend|provides)" || true
+              done
+            '
+
+      - name: Upload callaudiod APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: callaudiod-apk-aarch64
+          path: |
+            out/community/aarch64/callaudiod-[0-9]*.apk
+            out/community/aarch64/callaudiocli-[0-9]*.apk
+            out/community/aarch64/callaudiod-libs-[0-9]*.apk
+          if-no-files-found: error
