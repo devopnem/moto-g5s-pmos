@@ -1,0 +1,174 @@
+From 2a9629d6c1a3547d9c13b6870537f75fcb5054cd Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Thu, 17 Dec 2026 08:48:15 +0100
+Subject: [PATCH] ASoC: qdsp6: q6voice: Support mid-call AFE port switching
+
+When an active voice path's RX or TX AFE port mixer changes mid-call,
+q6voice_set_port() previously only updated p->rx_port or p->tx_port
+in memory while leaving q6cvp attached to the old AFE port. When DAPM
+subsequently stopped the old backend DAI, stopping/detaching q6cvp on
+teardown timed out (-110) and wedged ADSP CVD.
+
+Serialize port updates under p->lock, stop and release any active CVP
+session in q6voice_set_port() before snd_soc_dapm_mixer_update_power()
+shuts down the old backend, and guard q6voice_path_stop() when CVP has
+already been released. After snd_soc_dapm_mixer_update_power() brings
+up the new backend, call q6voice_restart() to recreate, enable, and
+reattach CVP on the new AFE port.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ sound/soc/qcom/qdsp6/q6voice-dai.c |  6 +++
+ sound/soc/qcom/qdsp6/q6voice.c     | 70 ++++++++++++++++++++++++++----
+ sound/soc/qcom/qdsp6/q6voice.h     |  1 +
+ 3 files changed, 68 insertions(+), 9 deletions(-)
+
+diff --git a/sound/soc/qcom/qdsp6/q6voice-dai.c b/sound/soc/qcom/qdsp6/q6voice-dai.c
+index 8f14a5fbc..511df9e81 100644
+--- a/sound/soc/qcom/qdsp6/q6voice-dai.c
++++ b/sound/soc/qcom/qdsp6/q6voice-dai.c
+@@ -153,6 +153,7 @@ static int q6voice_put_mixer(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_
+ 	struct q6voice *v = snd_soc_component_get_drvdata(c);
+ 	bool val = !!ucontrol->value.integer.value[0];
+ 	enum q6voice_path_type path = q6voice_get_path(mc->shift);
++	int ret;
+ 
+ 	if (path == Q6VOICE_PATH_COUNT) {
+ 		dev_err(c->dev, "Invalid DAI ID %u\n", mc->shift);
+@@ -165,6 +166,11 @@ static int q6voice_put_mixer(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_
+ 		q6voice_set_port(v, path, capture, 0);
+ 
+ 	snd_soc_dapm_mixer_update_power(dapm, kcontrol, val, NULL);
++
++	ret = q6voice_restart(v, path);
++	if (ret)
++		return ret;
++
+ 	return 1;
+ }
+ 
+diff --git a/sound/soc/qcom/qdsp6/q6voice.c b/sound/soc/qcom/qdsp6/q6voice.c
+index d5751905a..8efc1a45d 100644
+--- a/sound/soc/qcom/qdsp6/q6voice.c
++++ b/sound/soc/qcom/qdsp6/q6voice.c
+@@ -110,7 +110,7 @@ int q6voice_start(struct q6voice *v, enum q6voice_path_type path, bool capture)
+ 	p->runtime->started |= BIT(capture);
+ 
+ 	/* FIXME: For now we only start if both RX/TX are active */
+-	if (p->runtime->started != 3)
++	if (p->runtime->started != 3 || !p->tx_port || !p->rx_port)
+ 		goto out;
+ 
+ 	ret = q6voice_path_start(p);
+@@ -133,6 +133,9 @@ static void q6voice_path_stop(struct q6voice_path *p)
+ 	struct q6voice_session *cvp = p->runtime->sessions[Q6VOICE_SERVICE_CVP];
+ 	int ret;
+ 
++	if (!mvm || !cvp)
++		return;
++
+ 	dev_dbg(dev, "stop path %d\n", p->type);
+ 
+ 	ret = q6mvm_start(mvm, false);
+@@ -236,15 +239,33 @@ struct q6voice *q6voice_create(struct device *dev)
+ }
+ EXPORT_SYMBOL_GPL(q6voice_create);
+ 
++static void q6voice_path_teardown_cvp(struct q6voice_path *p)
++{
++	struct q6voice_session *cvp;
++
++	if (!p->runtime || p->runtime->started != 3)
++		return;
++
++	cvp = p->runtime->sessions[Q6VOICE_SERVICE_CVP];
++	if (!cvp)
++		return;
++
++	q6voice_path_stop(p);
++	q6voice_session_release(cvp);
++	p->runtime->sessions[Q6VOICE_SERVICE_CVP] = NULL;
++}
++
+ int q6voice_get_port(struct q6voice *v, enum q6voice_path_type path,
+ 		     bool capture)
+ {
+ 	struct q6voice_path *p = &v->paths[path];
++	int port;
++
++	mutex_lock(&p->lock);
++	port = capture ? p->tx_port : p->rx_port;
++	mutex_unlock(&p->lock);
+ 
+-	if (capture)
+-		return p->tx_port;
+-	else
+-		return p->rx_port;
++	return port;
+ }
+ EXPORT_SYMBOL_GPL(q6voice_get_port);
+ 
+@@ -252,14 +273,45 @@ void q6voice_set_port(struct q6voice *v, enum q6voice_path_type path,
+ 		      bool capture, int index)
+ {
+ 	struct q6voice_path *p = &v->paths[path];
++	int *port = capture ? &p->tx_port : &p->rx_port;
+ 
+-	if (capture)
+-		p->tx_port = index;
+-	else
+-		p->rx_port = index;
++	mutex_lock(&p->lock);
++	if (*port != index) {
++		q6voice_path_teardown_cvp(p);
++		*port = index;
++	}
++	mutex_unlock(&p->lock);
+ }
+ EXPORT_SYMBOL_GPL(q6voice_set_port);
+ 
++int q6voice_restart(struct q6voice *v, enum q6voice_path_type path)
++{
++	struct q6voice_path *p = &v->paths[path];
++	int ret = 0;
++
++	mutex_lock(&p->lock);
++	if (p->runtime && p->runtime->started == 3 &&
++	    p->tx_port && p->rx_port &&
++	    !p->runtime->sessions[Q6VOICE_SERVICE_CVP]) {
++		ret = q6voice_path_start(p);
++		if (ret) {
++			struct q6voice_session *cvp =
++				p->runtime->sessions[Q6VOICE_SERVICE_CVP];
++
++			dev_err(v->dev, "failed to restart path %d: %d\n",
++				path, ret);
++			if (cvp) {
++				q6voice_session_release(cvp);
++				p->runtime->sessions[Q6VOICE_SERVICE_CVP] = NULL;
++			}
++		}
++	}
++	mutex_unlock(&p->lock);
++
++	return ret;
++}
++EXPORT_SYMBOL_GPL(q6voice_restart);
++
+ MODULE_AUTHOR("Stephan Gerhold <stephan@gerhold.net>");
+ MODULE_DESCRIPTION("Q6Voice driver");
+ MODULE_LICENSE("GPL v2");
+diff --git a/sound/soc/qcom/qdsp6/q6voice.h b/sound/soc/qcom/qdsp6/q6voice.h
+index 13b058c73..01a7b24e4 100644
+--- a/sound/soc/qcom/qdsp6/q6voice.h
++++ b/sound/soc/qcom/qdsp6/q6voice.h
+@@ -24,5 +24,6 @@ int q6voice_get_port(struct q6voice *v, enum q6voice_path_type path,
+ 		     bool capture);
+ void q6voice_set_port(struct q6voice *v, enum q6voice_path_type path,
+ 		      bool capture, int index);
++int q6voice_restart(struct q6voice *v, enum q6voice_path_type path);
+ 
+ #endif /*_Q6_VOICE_H */
+-- 
+2.56.1
+
