@@ -334,6 +334,61 @@ jobs:
             "${{ steps.fetch.outputs.builddir_top }}"
           bash -n "$LINUX_DIR/APKBUILD"
 
+      # pmaports' kernel APKBUILD gets its modules.dep/modules.alias from the
+      # build chroot's depmod during modules_install, which leaves them
+      # without dependency metadata, and installs the full qcom DTBs tree
+      # (439 DTBs, ~47 MiB) that overflows the 44.2 MB /boot partition on
+      # device. Patch package() to re-run depmod against the APK staging
+      # tree before abuild packs the .apk, and to keep only the MSM8937 /
+      # Moto G5S DTBs.
+      - name: Fix kernel APKBUILD staging (depmod + MSM8937-only DTBs)
+        if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
+        run: |
+          LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
+          python3 - "$LINUX_DIR/APKBUILD" <<'PY'
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          text = path.read_text()
+
+          # Ensure the kmod depmod (with zstd support for .ko.zst) is
+          # installed in the build chroot so depmod can read compressed
+          # modules instead of emitting empty dependency metadata.
+          if "\tkmod\n" not in text:
+              anchor_md = "\tflex\n"
+              assert text.count(anchor_md) == 1, "makedepends anchor not found"
+              text = text.replace(anchor_md, "\tflex\n\tkmod\n", 1)
+
+          # Run depmod -b <staging>/usr <kernelrelease> after modules_install
+          # populated $pkgdir/usr and before abuild packages the .apk.
+          anchor = (
+              '\trm -f "$pkgdir"/usr/lib/modules/*/build '
+              '"$pkgdir"/usr/lib/modules/*/source\n'
+          )
+          assert text.count(anchor) == 1, "package() anchor not found"
+          inject = (
+              "\n"
+              "\t# Populate modules.dep/.alias/.symbols in the staging tree\n"
+              "\t# before abuild packages the .apk.\n"
+              '\t_krel=$(cat "$builddir/include/config/kernel.release")\n'
+              '\tdepmod -a -b "$pkgdir/usr" "$_krel"\n'
+              "\n"
+              "\t# Ship only the MSM8937 / Moto G5S DTBs: the full qcom dtbs\n"
+              "\t# tree (~47 MiB) overflows the 44.2 MB /boot partition.\n"
+              "\tfind \"$pkgdir/boot/dtbs\" -type f -name '*.dtb' \\\n"
+              '\t\t! -path "$pkgdir/boot/dtbs/qcom/msm8937*.dtb" -delete\n'
+              '\tfind "$pkgdir/boot/dtbs" -mindepth 1 -type d -empty -delete\n'
+          )
+          text = text.replace(anchor, anchor + inject, 1)
+
+          path.write_text(text)
+          print(f"Injected depmod + MSM8937 DTB prune into {path}")
+          PY
+          grep -q 'depmod -a -b "$pkgdir/usr" "$_krel"' "$LINUX_DIR/APKBUILD"
+          grep -q 'msm8937\*\.dtb' "$LINUX_DIR/APKBUILD"
+          bash -n "$LINUX_DIR/APKBUILD"
+
       - name: Configure pmbootstrap
         if: github.event_name != 'workflow_dispatch' || inputs.patches_check_only != true
         run: |
@@ -454,8 +509,29 @@ jobs:
           grep -qE '(^|/)lib/modules/[^/]+/' apk-contents.txt \
             || { echo "::error::APK has no lib/modules/<version>/"; exit 1; }
 
+          # Only the MSM8937 / Moto G5S DTBs may be packaged: the full qcom
+          # dtbs tree (~47 MiB, 439 DTBs) overflows the 44.2 MB /boot partition.
+          grep -qE '^boot/dtbs/qcom/msm8937[^/]*\.dtb$' apk-contents.txt \
+            || { echo "::error::APK has no qcom/msm8937*.dtb"; exit 1; }
+          if grep -E '\.dtb$' apk-contents.txt | grep -vqE '^boot/dtbs/qcom/msm8937[^/]*\.dtb$'; then
+            echo "::error::APK contains DTBs other than qcom/msm8937*.dtb:"
+            grep -E '\.dtb$' apk-contents.txt \
+              | grep -vE '^boot/dtbs/qcom/msm8937[^/]*\.dtb$' | head -n 20
+            exit 1
+          fi
+
           # Extract vmlinuz and montana DTB for quick fastboot DTB-only tests
           tar --ignore-zeros -xzf "$APK_PATH" -C out/extracted 2>/dev/null || true
+
+          # modules.dep must carry real dependencies and modules.alias must be
+          # populated (depmod -b ran in package() against the staging tree).
+          MODDEP=$(find out/extracted/usr/lib/modules -maxdepth 2 -name modules.dep | head -n 1)
+          MODALIAS=$(find out/extracted/usr/lib/modules -maxdepth 2 -name modules.alias | head -n 1)
+          [ -n "$MODDEP" ] && grep -qE ':[[:space:]]+[^[:space:]]' "$MODDEP" \
+            || { echo "::error::APK modules.dep has no module dependencies"; exit 1; }
+          [ -n "$MODALIAS" ] && [ -s "$MODALIAS" ] \
+            || { echo "::error::APK modules.alias is empty"; exit 1; }
+
           find out/extracted -name 'vmlinuz*' -exec cp -v {} out/ \;
           find out/extracted -name '*montana*.dtb' -exec cp -v {} out/ \;
           rm -rf out/extracted
