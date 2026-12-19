@@ -1,0 +1,85 @@
+From d6cc77a0581d79d00e0af384932130629b5c28d0 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Sat, 19 Dec 2026 11:09:22 +0000
+Subject: [PATCH] rpmsg: qcom_smd: support wakeup interrupt for SMD edges
+
+Qualcomm SMD edges carry IPC traffic from remote processors such as the
+modem (MPSS), ADSP, WCNSS, and RPM. Currently qcom_smd_parse_edge()
+requests the edge interrupt without registering a wake IRQ or marking
+the edge device wakeup-capable.
+
+During s2idle suspend, suspend_device_irqs() masks the SMD edge IRQ,
+preventing the modem from waking the application processor when an
+incoming voice call or SMS arrives over QRTR/SMD. The pending call
+indication is only delivered once the system is woken manually by
+another source such as the power button.
+
+Following the same pattern as drivers/soc/qcom/smp2p.c, mark each SMD
+edge device wakeup-capable (disabled by default) and attach its edge
+IRQ via dev_pm_set_wake_irq(), clearing it on error and edge removal.
+Using dev_pm_set_wake_irq() instead of IRQF_NO_SUSPEND lets the PM core
+arm the IRQ as a wakeup interrupt only while wakeup is enabled in sysfs,
+and lets it resume and replay the edge interrupt handler normally after
+s2idle, rather than running handlers with interrupts masked during
+suspend. Keeping wakeup disabled by default avoids regressions or
+spurious wakeups on noisy DSP/RPM edges while allowing userspace to
+enable wakeup selectively on the modem edge, e.g. for incoming calls
+and SMS.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/rpmsg/qcom_smd.c | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/drivers/rpmsg/qcom_smd.c b/drivers/rpmsg/qcom_smd.c
+index 7dbe1c6ef..f9b755f91 100644
+--- a/drivers/rpmsg/qcom_smd.c
++++ b/drivers/rpmsg/qcom_smd.c
+@@ -12,6 +12,7 @@
+ #include <linux/of_irq.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
++#include <linux/pm_wakeirq.h>
+ #include <linux/regmap.h>
+ #include <linux/sched.h>
+ #include <linux/sizes.h>
+@@ -1428,6 +1429,20 @@ static int qcom_smd_parse_edge(struct device *dev,
+ 
+ 	edge->irq = irq;
+ 
++	/*
++	 * Treat the SMD edge interrupt as a wakeup source, but keep it
++	 * disabled by default so userspace can selectively enable wakeup
++	 * per edge (e.g. modem edge for incoming calls and SMS without
++	 * waking on noisy DSP or RPM edges).
++	 */
++	device_set_wakeup_capable(dev, true);
++	ret = dev_pm_set_wake_irq(dev, irq);
++	if (ret) {
++		dev_err(dev, "failed to set smd wake irq\n");
++		device_set_wakeup_capable(dev, false);
++		goto put_node;
++	}
++
+ 	return 0;
+ 
+ put_node:
+@@ -1519,6 +1534,7 @@ struct qcom_smd_edge *qcom_smd_register_edge(struct device *parent,
+ 	return edge;
+ 
+ unregister_dev:
++	dev_pm_clear_wake_irq(&edge->dev);
+ 	if (!IS_ERR_OR_NULL(edge->mbox_chan))
+ 		mbox_free_channel(edge->mbox_chan);
+ 
+@@ -1542,6 +1558,7 @@ void qcom_smd_unregister_edge(struct qcom_smd_edge *edge)
+ {
+ 	int ret;
+ 
++	dev_pm_clear_wake_irq(&edge->dev);
+ 	disable_irq(edge->irq);
+ 	cancel_work_sync(&edge->scan_work);
+ 	cancel_work_sync(&edge->state_work);
+-- 
+2.56.1
+
