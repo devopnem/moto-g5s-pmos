@@ -33,6 +33,7 @@ source="
 	HiFi.conf
 	VoiceCall.conf
 	watchdog.conf
+	90-qcom-smd-modem-wakeup.rules
 "
 
 package() {
@@ -43,6 +44,8 @@ package() {
 		"$pkgdir"/etc/profile.d/a3xx-quirks.sh
 	install -Dm644 "$srcdir"/watchdog.conf \
 		"$pkgdir"/etc/systemd/system.conf.d/watchdog.conf
+	install -Dm644 "$srcdir"/90-qcom-smd-modem-wakeup.rules \
+		"$pkgdir"/etc/udev/rules.d/90-qcom-smd-modem-wakeup.rules
 }
 
 ucm() {
@@ -113,4 +116,5 @@ ad15e48b4bbf41a79cfe5ef4d3badb6b05ccea8ac91c96efd02d1faefa454689c2c9233d18eecf50
 7e3aa4dd1156820ad2ea2bd7bb0a995377286546babe0c70ff143764e4c28ee027f03d3fc29407cb597d87d1e1ecd7c01abd3a549d879ffd1e126381325d2738  HiFi.conf
 281222860699a684a24333124820e3f9c184c7b97bf61b2a36741506ac43c0f45eb54a05c8d17ad0e88489814c1b01ed223d78abfd78969c52bdcd6ac6ed2468  VoiceCall.conf
 6f449e76d986b762e10c285c1c6eef1c04e109d10e3315f8a1e018170126307da06c2e4dc64b424946a3891add0693f428ecee2c26b31c2865c8388157551ce9  watchdog.conf
+76dd1c8d816bd0ef69f63d9baadf2ef1c576cc5c49ff4a5f58e5f154b471c056ce516d671abb090e959f71190d6bebc7cbcaf01dc4db9da44ecc212544202329  90-qcom-smd-modem-wakeup.rules
 "

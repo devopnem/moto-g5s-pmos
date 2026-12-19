@@ -1,0 +1,4 @@
+# Enable s2idle wakeup on Qualcomm modem SMD edge for incoming calls/SMS.
+# remoteproc*:smd-edge has no bus/class and emits no udev add event,
+# so match its child IPCRTR rpmsg channel (also re-triggers after modem SSR).
+ACTION=="add", SUBSYSTEM=="rpmsg", ATTR{name}=="IPCRTR", ATTRS{rpmsg_name}=="modem", RUN+="/bin/sh -c 'echo enabled > /sys$devpath/../power/wakeup'"
