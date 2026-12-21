@@ -1,0 +1,76 @@
+From 1224c10b5e094720a73a8da8204e87a6653ac003 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Mon, 21 Dec 2026 14:54:59 +0100
+Subject: [PATCH 66/66] arm64: dts: qcom: msm8937: add Venus video codec node
+
+Add the video-codec@1d00000 node and its venus_opp_table matching
+ftbl_vcodec0_clk_src_msm8937 to msm8937.dtsi, disabled by default. Keep
+iommu-ctx@16000 as qcom,msm-iommu-v1-ns until live hardware testing
+determines whether secure context bank handling is required.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 47 +++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index 7de6447de..61624bf19 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -1363,6 +1363,53 @@ adreno_smmu: iommu@1c40000 {
+ 			power-domains = <&gcc MSM8937_OXILI_CX_GDSC>;
+ 		};
+ 
++		venus: video-codec@1d00000 {
++			compatible = "qcom,msm8937-venus";
++			reg = <0x01d00000 0xff000>;
++			interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&gcc GCC_VENUS0_VCODEC0_CLK>,
++				 <&gcc GCC_VENUS0_AHB_CLK>,
++				 <&gcc GCC_VENUS0_AXI_CLK>,
++				 <&gcc GCC_VENUS0_CORE0_VCODEC0_CLK>;
++			clock-names = "core", "iface", "bus", "vcodec0_core";
++			power-domains = <&gcc VENUS_GDSC>,
++					<&gcc VENUS_CORE0_GDSC>;
++			power-domain-names = "venus", "vcodec0";
++			iommus = <&apps_iommu 0x16>;
++			memory-region = <&venus_mem>;
++			operating-points-v2 = <&venus_opp_table>;
++			status = "disabled";
++
++			venus_opp_table: opp-table {
++				compatible = "operating-points-v2";
++
++				opp-166150000 {
++					opp-hz = /bits/ 64 <166150000>;
++					required-opps = <&rpmpd_opp_min_svs>;
++				};
++
++				opp-240000000 {
++					opp-hz = /bits/ 64 <240000000>;
++					required-opps = <&rpmpd_opp_low_svs>;
++				};
++
++				opp-308571428 {
++					opp-hz = /bits/ 64 <308571428>;
++					required-opps = <&rpmpd_opp_nom>;
++				};
++
++				opp-320000000 {
++					opp-hz = /bits/ 64 <320000000>;
++					required-opps = <&rpmpd_opp_nom_plus>;
++				};
++
++				opp-360000000 {
++					opp-hz = /bits/ 64 <360000000>;
++					required-opps = <&rpmpd_opp_turbo>;
++				};
++			};
++		};
++
+ 		apps_iommu: iommu@1e20000 {
+ 			compatible = "qcom,msm8937-iommu", "qcom,msm-iommu-v1";
+ 			ranges = <0 0x01e20000 0x20000>;
+-- 
+2.56.1
+

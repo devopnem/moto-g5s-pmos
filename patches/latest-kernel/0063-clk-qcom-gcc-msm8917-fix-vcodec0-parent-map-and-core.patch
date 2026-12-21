@@ -1,0 +1,70 @@
+From 12d3778e0dc95134ac57bcfc6251f9158e6ab00a Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Mon, 21 Dec 2026 14:54:56 +0100
+Subject: [PATCH 63/66] clk: qcom: gcc-msm8917: fix vcodec0 parent map and
+ core0 halt check
+
+On MSM8937 and SDM439, msm8937_clock_override() and sdm439_clock_override()
+reassigned vcodec0_clk_src.parent_map to gcc_cpp_map, which maps P_GPLL6 to
+parent index 3 instead of 2 as used by vcodec0_clk_src in
+gcc_xo_gpll0_gpll6_gpll4_map. Add a dedicated 3-entry
+gcc_vcodec0_map_msm8937 map with { P_GPLL6, 2 } so GPLL6 rates select the
+correct clock source.
+
+Additionally, gcc_venus0_core0_vcodec0_clk is gated by VENUS_CORE0_GDSC,
+which is marked HW_CTRL and may power down independently. Use
+BRANCH_HALT_SKIP so enabling the clock votes for it instead of timing out
+waiting for the branch status bit while the GDSC is collapsed.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/clk/qcom/gcc-msm8917.c | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/clk/qcom/gcc-msm8917.c b/drivers/clk/qcom/gcc-msm8917.c
+index 2f561a950..d501f3a5b 100644
+--- a/drivers/clk/qcom/gcc-msm8917.c
++++ b/drivers/clk/qcom/gcc-msm8917.c
+@@ -749,6 +749,12 @@ static struct clk_rcg2 cpp_clk_src = {
+ 	}
+ };
+ 
++static const struct parent_map gcc_vcodec0_map_msm8937[] = {
++	{ P_XO, 0 },
++	{ P_GPLL0, 1 },
++	{ P_GPLL6, 2 },
++};
++
+ static struct clk_init_data vcodec0_clk_src_init_msm8937 = {
+ 	.name = "vcodec0_clk_src",
+ 	.parent_data = gcc_cpp_data,
+@@ -3276,7 +3282,7 @@ static struct clk_branch gcc_venus0_axi_clk = {
+ 
+ static struct clk_branch gcc_venus0_core0_vcodec0_clk = {
+ 	.halt_reg = 0x4c02c,
+-	.halt_check = BRANCH_HALT,
++	.halt_check = BRANCH_HALT_SKIP,
+ 	.clkr = {
+ 		.enable_reg = 0x4c02c,
+ 		.enable_mask = BIT(0),
+@@ -4101,7 +4107,7 @@ static void msm8937_clock_override(void)
+ 	/*
+ 	 * Set below clocks for use specific msm8937 parent map.
+ 	 */
+-	vcodec0_clk_src.parent_map = gcc_cpp_map;
++	vcodec0_clk_src.parent_map = gcc_vcodec0_map_msm8937;
+ 	vcodec0_clk_src.clkr.hw.init = &vcodec0_clk_src_init_msm8937;
+ 
+ 	/*
+@@ -4118,7 +4124,7 @@ static void msm8937_clock_override(void)
+ 
+ static void sdm439_clock_override(void)
+ {
+-	vcodec0_clk_src.parent_map = gcc_cpp_map;
++	vcodec0_clk_src.parent_map = gcc_vcodec0_map_msm8937;
+ 	vcodec0_clk_src.clkr.hw.init = &vcodec0_clk_src_init_msm8937;
+ 
+ 	vfe0_clk_src.freq_tbl = ftbl_vfe_clk_src_msm8937;
+-- 
+2.56.1
+
