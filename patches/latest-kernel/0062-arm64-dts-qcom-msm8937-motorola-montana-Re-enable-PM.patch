@@ -1,0 +1,32 @@
+From fa8fa0be2ba03e48f141fc224bd3dfb7535e7a9b Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Thu, 17 Dec 2026 17:52:27 +0000
+Subject: [PATCH 59/59] arm64: dts: qcom: msm8937-motorola-montana: Re-enable
+ PMI8950 flash LED
+
+Now that leds-qcom-flash supports the PMI8950 2-channel flash LED
+controller (PERPH_SUBTYPE 0x01), re-enable pmi8950_flash on Motorola
+Moto G5S (montana).
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+index aa2df15..9827e95 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
++++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+@@ -5,8 +5,7 @@
+ };
+ 
+ &pmi8950_flash {
+-	/* leds-qcom-flash does not yet support PMI8950 flash LED subtype 0x1 */
+-	status = "disabled";
++	status = "okay";
+ 
+ 	led-0 {
+ 		function = LED_FUNCTION_FLASH;
+-- 
+2.39.5
+
