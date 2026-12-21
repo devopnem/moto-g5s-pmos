@@ -13,7 +13,7 @@ depends="
 	$pkgname-ucm
 	swclock-offset
 "
-install="$pkgname-modem-openrc.post-install $pkgname-modem-openrc.post-upgrade"
+install="$pkgname.post-install $pkgname-modem-openrc.post-install $pkgname-modem-openrc.post-upgrade"
 subpackages="
 	$pkgname-gpu
 	$pkgname-modem
@@ -34,6 +34,8 @@ source="
 	VoiceCall.conf
 	watchdog.conf
 	90-qcom-smd-modem-wakeup.rules
+	moto-g5s-audio.sysusers
+	$pkgname.post-install
 "
 
 package() {
@@ -46,6 +48,8 @@ package() {
 		"$pkgdir"/etc/systemd/system.conf.d/watchdog.conf
 	install -Dm644 "$srcdir"/90-qcom-smd-modem-wakeup.rules \
 		"$pkgdir"/etc/udev/rules.d/90-qcom-smd-modem-wakeup.rules
+	install -Dm644 "$srcdir"/moto-g5s-audio.sysusers \
+		"$pkgdir"/usr/lib/sysusers.d/moto-g5s-audio.conf
 }
 
 ucm() {
@@ -112,9 +116,11 @@ b3cc3ad65cf5d3fd956f4d24f36fc4324e4ee676a0cdda99f213f90c6a854b1eb9d3333402e05e1b
 49095295472cf1786f155f86d5e80aef7242e9d001e65e5838b7ed2eb1a02a096819185a3cf408aa7c8de7edad2d745b775aee7a43b3b626bf912de3bf01f204  a3xx-quirks.sh
 28c14f47eaedec577d152001c51753537c98f267ac4a0acf78a304efebe5f6a1b4dc6d501497da9a0a925806a1d9c80b25e001cf9b1eb21efa22cd6a41ff753b  51-qcom.conf
 ad15e48b4bbf41a79cfe5ef4d3badb6b05ccea8ac91c96efd02d1faefa454689c2c9233d18eecf50b42dac7e470b0a31597ee79d226a47ceb40dcb0f042ed438  q6voiced.conf
-18f5b4751447ab1ec67bcbb1a6d383d0cba4f4a21d4d1347903017715f11607e11151fe2d69e95237b16e46bf6b25a065e444a9ba7d7fa162bfc29c431662ebc  moto-montana.conf
-7e3aa4dd1156820ad2ea2bd7bb0a995377286546babe0c70ff143764e4c28ee027f03d3fc29407cb597d87d1e1ecd7c01abd3a549d879ffd1e126381325d2738  HiFi.conf
-281222860699a684a24333124820e3f9c184c7b97bf61b2a36741506ac43c0f45eb54a05c8d17ad0e88489814c1b01ed223d78abfd78969c52bdcd6ac6ed2468  VoiceCall.conf
+5cb047c828e363ebda972d4ac34db1ae17ee6de2bb522c9f9890ffb81b8d8925e0633e97b183cfd059546a748b36df09b1f3807234f5d4074d5c975e5ba68381  moto-montana.conf
+6833fc5fd238c761c013712200e4cd425b2559e6730e401e45e387eac5dbb49447f63b1a65880adf43d2709b94c4bb6cab912d9d92d46729a13715e004f46d70  HiFi.conf
+c61be5d76998f349e700b642262f71e096f331ea936572952893b243a1157370993a693ca54828e08e2aa9343380983b4d4e9b32267e78abdad555b2c559fe1e  VoiceCall.conf
 6f449e76d986b762e10c285c1c6eef1c04e109d10e3315f8a1e018170126307da06c2e4dc64b424946a3891add0693f428ecee2c26b31c2865c8388157551ce9  watchdog.conf
 76dd1c8d816bd0ef69f63d9baadf2ef1c576cc5c49ff4a5f58e5f154b471c056ce516d671abb090e959f71190d6bebc7cbcaf01dc4db9da44ecc212544202329  90-qcom-smd-modem-wakeup.rules
+b32a3d80f14d8a5dd076f7943b0197609c6bebdb47573d1efaa3294916fb97f28b2360a8d4d3d55b90b6a5f6d9db034961f96cc1e3e9f29180f9527d3f6966ca  moto-g5s-audio.sysusers
+a596b8c148723c31495d4e059330f0fc6387ed8cfa891760c4530228c75a6f47d2feb37a4321f16fc3bbc318dd6c4950c2255e8ff3c537b80a8802deabb32299  soc-qcom-msm89x7.post-install
 "

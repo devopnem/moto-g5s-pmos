@@ -1,10 +1,14 @@
 name: Build postmarketOS (Moto G5S / qcom-msm89x7)
 
 # Builds the full postmarketOS image for motorola-montana (qcom-msm89x7)
-# using the verified 7.4.0-rc7 mainline kernel (c7e6e95444f8) + Track 1
-# patches (patches/latest-kernel/0001..0049) + kconfig-7.4-montana.fragment,
-# packaging vmlinuz, msm8937-motorola-montana.dtb, and /lib/modules/7.4.0-rc7-msm89x7
-# directly into the boot/root images.
+# using a mainline kernel (kernel_ref input, default verified 7.4.0-rc7
+# c7e6e95444f8ce006354c276220cbcf1948d086a) + Track 1 patches
+# (patches/latest-kernel/0001..0056, applied sorted) +
+# kconfig-7.4-montana.fragment, packaging vmlinuz,
+# msm8937-motorola-montana.dtb, and the kernel modules directly into the
+# boot/root images. Also stages patched callaudiod r99 (see below) so the
+# image gets PipeWire (default) / PulseAudio + working split Voice Call
+# profiles out of the box.
 
 on:
   workflow_dispatch:
@@ -35,6 +39,19 @@ on:
         required: false
         default: "htop,nano,curl,wget,powertop,usbutils,iw,tmux,epiphany,mpv,dtc,i2c-tools,evtest,libgpiod,alsa-utils,v4l-utils,qmi-utils"
         type: string
+      kernel_ref:
+        description: "Mainline kernel commit/ref to build (tarball from torvalds/linux)"
+        required: false
+        default: "c7e6e95444f8ce006354c276220cbcf1948d086a"
+        type: string
+      audio_backend:
+        description: "Audio backend (pipewire appends postmarketos-base-ui-audio-backend-pipewire to extra_packages)"
+        required: true
+        default: "pipewire"
+        type: choice
+        options:
+          - pipewire
+          - pulseaudio
 
 concurrency:
   group: build-pmos-${{ github.ref }}
@@ -52,8 +69,8 @@ jobs:
       DEVICE_CODENAME: qcom-msm89x7
       ARCH: aarch64
       PATCH_DIR: patches/latest-kernel
-      # Verified 7.4.0-rc7 mainline commit (BASE_COMMIT.txt)
-      KERNEL_REF: "c7e6e95444f8ce006354c276220cbcf1948d086a"
+      # Mainline kernel ref (default: verified 7.4.0-rc7 commit, BASE_COMMIT.txt)
+      KERNEL_REF: ${{ inputs.kernel_ref }}
 
     steps:
       - name: Checkout moto-g5s-pmos
@@ -148,7 +165,7 @@ jobs:
             pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-pmaports-${{ steps.clones.outputs.pmaports_sha }}-
             pmbootstrap-${{ env.DEVICE_CODENAME }}-${{ env.ARCH }}-
 
-      - name: Pre-flight patch check against 7.4.0-rc7 mainline
+      - name: Pre-flight patch check against kernel_ref mainline
         run: |
           cd ~/kernel-src && git init -q && git add -A && \
             git -c user.name=ci -c user.email=ci@localhost commit -qm base
@@ -169,7 +186,7 @@ jobs:
             exit 1
           fi
 
-      - name: Refresh pmaports kernel config against 7.4.0-rc7
+      - name: Refresh pmaports kernel config against kernel_ref
         run: |
           LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
           cp "$LINUX_DIR"/config-*.aarch64 ~/kernel-src/.config
@@ -199,7 +216,7 @@ jobs:
           fi
           cp ~/kernel-src/.config "$LINUX_DIR"/config-postmarketos-qcom-msm89x7.aarch64
 
-      - name: Rewrite pmaports kernel APKBUILD for 7.4.0-rc7 mainline
+      - name: Rewrite pmaports kernel APKBUILD for kernel_ref mainline
         run: |
           LINUX_DIR=~/pmaports/device/testing/linux-postmarketos-qcom-msm89x7
           python3 "$GITHUB_WORKSPACE/scripts/prepare-apkbuild.py" \
@@ -222,10 +239,16 @@ jobs:
           fi
           echo "Overlaying soc-qcom-msm89x7 from $SOC_SRC -> $SOC_DST"
           cp -f "$SOC_SRC"/* "$SOC_DST"/
-          if grep -q "VoiceMMode1" "$SOC_DST/HiFi.conf" "$SOC_DST/VoiceCall.conf"; then
-            echo "::error::Stale VoiceMMode1 control found in overlaid UCM2 configs"
+          # VoiceMMode1 mixer controls belong in VoiceCall.conf only (split
+          # Voice Call profiles); HiFi.conf must not reference them.
+          if grep -q "VoiceMMode1" "$SOC_DST/HiFi.conf"; then
+            echo "::error::Stale VoiceMMode1 control found in overlaid HiFi.conf"
             exit 1
           fi
+          grep -q "QUIN_MI2S_RX Voice Mixer VoiceMMode1" "$SOC_DST/VoiceCall.conf" \
+            || { echo "::error::QUIN_MI2S_RX Voice Mixer VoiceMMode1 missing in overlaid VoiceCall.conf"; exit 1; }
+          grep -q "PRI_MI2S_RX Voice Mixer VoiceMMode1" "$SOC_DST/VoiceCall.conf" \
+            || { echo "::error::PRI_MI2S_RX Voice Mixer VoiceMMode1 missing in overlaid VoiceCall.conf"; exit 1; }
           bash -n "$SOC_DST/APKBUILD"
 
       - name: Configure pmbootstrap
@@ -233,11 +256,16 @@ jobs:
           mkdir -p ~/.config ~/.local/var/pmbootstrap
           WORK_VER=$(PYTHONPATH="$HOME/pmbootstrap" python3 -c "import pmb.config; print(pmb.config.work_version)")
           echo "$WORK_VER" > ~/.local/var/pmbootstrap/version
+          EXTRA_PACKAGES="${{ github.event.inputs.extra_packages }}"
+          if [ "${{ inputs.audio_backend }}" = "pipewire" ]; then
+            EXTRA_PACKAGES="${EXTRA_PACKAGES},postmarketos-base-ui-audio-backend-pipewire"
+          fi
+          echo "audio_backend=${{ inputs.audio_backend }} extra_packages=$EXTRA_PACKAGES"
           printf '%s\n' \
             "[pmbootstrap]" \
             "aports = $HOME/pmaports" \
             "device = $DEVICE_CODENAME" \
-            "extra_packages = ${{ github.event.inputs.extra_packages }}" \
+            "extra_packages = $EXTRA_PACKAGES" \
             "hostname = moto-g5s" \
             "jobs = $(nproc)" \
             "nonfree_firmware = True" \
@@ -264,23 +292,78 @@ jobs:
         run: |
           chmod -R a+rwX ~/.local/var/pmbootstrap/cache_ccache_* 2>/dev/null || true
 
+      - name: Stage and build patched callaudiod (r99) into pmaports/temp
+        run: |
+          set -euo pipefail
+          rm -rf ~/aports-callaudiod ~/pmaports/temp/callaudiod
+          mkdir -p ~/pmaports/temp/callaudiod
+          git clone --depth 1 --filter=blob:none --sparse \
+            https://github.com/alpinelinux/aports.git ~/aports-callaudiod
+          cd ~/aports-callaudiod
+          git sparse-checkout set community/callaudiod
+          cp -a ~/aports-callaudiod/community/callaudiod/. ~/pmaports/temp/callaudiod/
+          cd ~/pmaports/temp/callaudiod
+          for p in "$GITHUB_WORKSPACE"/patches/callaudiod/*.patch; do
+            [ -f "$p" ] || continue
+            cp "$p" .
+            printf '\nsource="$source %s"\n' "$(basename "$p")" >> APKBUILD
+          done
+          sed -i 's/^pkgrel=.*/pkgrel=99/' APKBUILD
+          printf '\noptions="$options !check"\n' >> APKBUILD
+          pmbootstrap checksum callaudiod
+          pmbootstrap build --arch=aarch64 --force callaudiod
+
       - name: Build postmarketOS image
         run: |
           (yes "${{ github.event.inputs.password }}" || true) | pmbootstrap -y install --no-fde
 
-      - name: Verify kernel, montana DTB, and modules in rootfs
+      - name: Verify kernel, montana DTB, modules, UCM2 and audio stack in rootfs
         run: |
           ROOTFS="$HOME/.local/var/pmbootstrap/chroot_rootfs_${DEVICE_CODENAME}"
+          KVER="${{ steps.fetch.outputs.version }}"
           find "$ROOTFS/boot" -name 'vmlinuz*' | grep -q . || { echo "::error::vmlinuz missing in /boot"; exit 1; }
           find "$ROOTFS/boot" -name '*montana*.dtb' | grep -q . || { echo "::error::montana DTB missing in /boot"; exit 1; }
-          find "$ROOTFS/lib/modules" "$ROOTFS/usr/lib/modules" -maxdepth 2 -name '*7.4.0*' 2>/dev/null | grep -q . \
-            || { echo "::error::7.4.0 kernel modules missing in rootfs"; exit 1; }
+          find "$ROOTFS/lib/modules" "$ROOTFS/usr/lib/modules" -maxdepth 2 -name "*${KVER}*" 2>/dev/null | grep -q . \
+            || { echo "::error::${KVER} kernel modules missing in rootfs"; exit 1; }
           find "$ROOTFS/boot" -maxdepth 3 \( -name 'vmlinuz*' -o -name '*montana*.dtb' \)
-          find "$ROOTFS/lib/modules" "$ROOTFS/usr/lib/modules" -maxdepth 2 -name '*7.4.0*' 2>/dev/null || true
-          HIFI="$ROOTFS/usr/share/alsa/ucm2/Motorola/montana/HiFi.conf"
+          find "$ROOTFS/lib/modules" "$ROOTFS/usr/lib/modules" -maxdepth 2 -name "*${KVER}*" 2>/dev/null || true
+          UCM2_DIR="$ROOTFS/usr/share/alsa/ucm2/Motorola/montana"
+          HIFI="$UCM2_DIR/HiFi.conf"
+          VOICECALL="$UCM2_DIR/VoiceCall.conf"
           test -f "$HIFI" || { echo "::error::montana HiFi.conf missing in rootfs"; exit 1; }
+          test -f "$VOICECALL" || { echo "::error::montana VoiceCall.conf missing in rootfs"; exit 1; }
           ! grep -q "VoiceMMode1" "$HIFI" || { echo "::error::VoiceMMode1 still present in rootfs HiFi.conf"; exit 1; }
+          grep -q "QUIN_MI2S_RX Voice Mixer VoiceMMode1" "$VOICECALL" \
+            || { echo "::error::QUIN_MI2S_RX Voice Mixer VoiceMMode1 missing in rootfs VoiceCall.conf"; exit 1; }
+          grep -q "PRI_MI2S_RX Voice Mixer VoiceMMode1" "$VOICECALL" \
+            || { echo "::error::PRI_MI2S_RX Voice Mixer VoiceMMode1 missing in rootfs VoiceCall.conf"; exit 1; }
           test -f "$ROOTFS/etc/systemd/system.conf.d/watchdog.conf" || { echo "::error::watchdog.conf missing in rootfs"; exit 1; }
+          INSTALLED="$ROOTFS/lib/apk/db/installed"
+          test -f "$INSTALLED" || { echo "::error::apk installed db missing in rootfs"; exit 1; }
+          pkg_installed() { grep -q "^P:$1$" "$INSTALLED"; }
+          pkg_version_is() {
+            awk -v p="$1" -v v="$2" '/^P:/ { n=substr($0,3) } /^V:/ { if (n==p) { found=1; exit ($0=="V:" v) ? 0 : 1 } } END { if (!found) exit 1 }' "$INSTALLED" \
+              || { echo "::error::$1 is not version $2"; return 1; }
+          }
+          if [ "${{ inputs.audio_backend }}" = "pipewire" ]; then
+            for pkg in pipewire pipewire-pulse wireplumber; do
+              pkg_installed "$pkg" || { echo "::error::$pkg missing in rootfs (audio_backend=pipewire)"; exit 1; }
+            done
+            if pkg_installed pulseaudio; then
+              echo "::error::pulseaudio present in rootfs despite audio_backend=pipewire"
+              exit 1
+            fi
+          fi
+          pkg_version_is callaudiod 0.1.99-r99 || exit 1
+          USERNAME="${{ github.event.inputs.username }}"
+          if grep '^audio:' "$ROOTFS/etc/group" | cut -d: -f4 | tr ',' '\n' | grep -qx "$USERNAME"; then
+            echo "user $USERNAME is in audio group in rootfs /etc/group"
+          elif grep -Rhs "^m ${USERNAME} audio" "$ROOTFS/usr/lib/sysusers.d" 2>/dev/null | grep -q .; then
+            echo "user $USERNAME will be added to audio group at boot via sysusers.d in rootfs"
+          else
+            echo "::error::user $USERNAME is not in audio group in rootfs (no /etc/group entry, no sysusers.d drop-in)"
+            exit 1
+          fi
 
       - name: Show pmbootstrap log on failure
         if: failure()

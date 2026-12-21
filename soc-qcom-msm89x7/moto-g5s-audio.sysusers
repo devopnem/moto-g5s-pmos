@@ -1,0 +1,6 @@
+# pmbootstrap does not add the created user to the "audio" group, but
+# /dev/snd/* is root:audio 0660 — without membership the user session
+# cannot open the sound card (WirePlumber/PipeWire see no card).
+# Applied by systemd-sysusers at boot; soc-qcom-msm89x7.post-install
+# covers install time (e.g. OpenRC) so /etc/group is correct in-image.
+m user audio

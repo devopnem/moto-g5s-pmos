@@ -1,8 +1,9 @@
 # Patches for the latest-mainline kernel workflow
 
-These 26 patches are what `.github/workflows/build-latest-kernel.yml` applies
-(sorted) to the latest `torvalds/linux` to build the same pmOS image on
-mainline instead of the msm89x7-mainline fork. They come from two sources:
+These patches are what `.github/workflows/build-pmos.yml` applies
+(sorted) to the mainline kernel named by its `kernel_ref` input (default
+verified 7.4.0-rc7 `c7e6e95444f8`) to build the pmOS image on mainline
+instead of the msm89x7-mainline fork. They come from two sources:
 
 - 11 patches copied verbatim from `nura/pmaports`
   `device/testing/linux-postmarketos-qcom-msm89x7/APKBUILD` (fork `v7.1.3-r1`;
@@ -39,8 +40,8 @@ mainline instead of the msm89x7-mainline fork. They come from two sources:
 
 ## Patch lifecycle: when a patch lands upstream, delete it here
 
-1. Run the workflow (`build-latest-kernel.yml` defaults to
-   `patch_mode=strict`; `build-kernel-only.yml` defaults to `report` so a
+1. Run the workflow (`build-pmos.yml` is strict: it fails if any patch
+   does not apply; `build-kernel-only.yml` defaults to `report` so a
    push produces a testable kernel APK despite the known gaps below). The
    pre-flight step (`scripts/check-patches.sh`) applies every patch
    sequentially against the fetched tarball and reports per patch:

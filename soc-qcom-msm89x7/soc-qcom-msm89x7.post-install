@@ -1,0 +1,6 @@
+#!/bin/sh
+# pmbootstrap does not add the created user to the "audio" group, but
+# /dev/snd/* is root:audio 0660. Add the default pmOS user at install
+# time so /etc/group is correct in the image; moto-g5s-audio.sysusers
+# is the boot-time equivalent for systemd.
+adduser user audio 2>/dev/null || true
