@@ -1,20 +1,26 @@
-From 1224c10b5e094720a73a8da8204e87a6653ac003 Mon Sep 17 00:00:00 2001
+From 6c1a8054be9780307ba823467c6be2a12e6bcd41 Mon Sep 17 00:00:00 2001
 From: Devon Openheim <devopenm@proton.me>
 Date: Mon, 21 Dec 2026 14:54:59 +0100
-Subject: [PATCH 66/66] arm64: dts: qcom: msm8937: add Venus video codec node
+Subject: [PATCH] arm64: dts: qcom: msm8937: add Venus video codec node
 
 Add the video-codec@1d00000 node and its venus_opp_table matching
-ftbl_vcodec0_clk_src_msm8937 to msm8937.dtsi, disabled by default. Keep
-iommu-ctx@16000 as qcom,msm-iommu-v1-ns until live hardware testing
-determines whether secure context bank handling is required.
+ftbl_vcodec0_clk_src_msm8937 to msm8937.dtsi, disabled by default.
+
+Switch iommu-ctx@16000 (VENUS_NS) from qcom,msm-iommu-v1-ns to
+qcom,msm-iommu-v1-sec. On MSM8937, using qcom,msm-iommu-v1-ns prevents
+qcom_iommu_sec_ptbl_init() from running, causing
+qcom_scm_pas_auth_and_reset(VENUS_PAS_ID=9) to fail with -EINVAL. With
+qcom,msm-iommu-v1-sec, the secure page table initializes cleanly
+(pgtable size 135168) and Venus boots with the default
+qcom/venus-3.0/venus.mbn firmware and 4 MiB venus_mem region.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- arch/arm64/boot/dts/qcom/msm8937.dtsi | 47 +++++++++++++++++++++++++++
- 1 file changed, 47 insertions(+)
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 49 ++++++++++++++++++++++++++-
+ 1 file changed, 48 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-index 7de6447de..61624bf19 100644
+index 7de6447de..a933baaf5 100644
 --- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
 +++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
 @@ -1363,6 +1363,53 @@ adreno_smmu: iommu@1c40000 {
@@ -71,6 +77,15 @@ index 7de6447de..61624bf19 100644
  		apps_iommu: iommu@1e20000 {
  			compatible = "qcom,msm8937-iommu", "qcom,msm-iommu-v1";
  			ranges = <0 0x01e20000 0x20000>;
+@@ -1394,7 +1441,7 @@ iommu-ctx@15000 {
+ 
+ 			/* VENUS_NS */
+ 			iommu-ctx@16000 {
+-				compatible = "qcom,msm-iommu-v1-ns";
++				compatible = "qcom,msm-iommu-v1-sec";
+ 				reg = <0x16000 0x1000>;
+ 				interrupts = <GIC_SPI 113 IRQ_TYPE_LEVEL_HIGH>;
+ 			};
 -- 
 2.56.1
 
