@@ -130,7 +130,7 @@ index f9027f7..784790f 100644
  	u8				revision;
  	u8				torch_clamp;
  };
-@@ -665,6 +713,504 @@ static const struct qcom_flash_hw_ops qcom_mvflash_ops = {
+@@ -665,6 +713,525 @@ static const struct qcom_flash_hw_ops qcom_mvflash_ops = {
  	.shutdown = qcom_mvflash_shutdown,
  };
  
@@ -488,8 +488,29 @@ index f9027f7..784790f 100644
 +	}
 +
 +	if (flash_data->chan_en_bits) {
-+		rc = -EBUSY;
-+		goto unlock;
++		rc = regmap_read(flash_data->regmap,
++				 flash_data->reg_base + FLASH_2CH_STATUS_REG, &status);
++		if (rc)
++			goto unlock;
++
++		if (status & FLASH_2CH_STS_TIMEDOUT) {
++			rc = regmap_update_bits(flash_data->regmap,
++						flash_data->reg_base + FLASH_2CH_STROBE_CTRL_REG,
++						FLASH_2CH_STROBE_MASK, 0);
++			if (rc)
++				goto unlock;
++
++			rc = regmap_update_bits(flash_data->regmap,
++						flash_data->reg_base + FLASH_2CH_ENABLE_CTRL_REG,
++						FLASH_2CH_ENABLE_MASK, 0);
++			if (rc)
++				goto unlock;
++
++			flash_data->chan_en_bits = 0;
++		} else {
++			rc = -EBUSY;
++			goto unlock;
++		}
 +	}
 +
 +	max_chan_ua = min_t(u32, (led->max_torch_current_ma * UA_PER_MA) / led->chan_count,
@@ -635,7 +656,7 @@ index f9027f7..784790f 100644
  static inline struct qcom_flash_led *flcdev_to_qcom_fled(struct led_classdev_flash *flcdev)
  {
  	return container_of(flcdev, struct qcom_flash_led, flash);
-@@ -992,7 +1538,16 @@ static int qcom_flash_led_probe(struct platform_device *pdev)
+@@ -992,7 +1559,16 @@ static int qcom_flash_led_probe(struct platform_device *pdev)
  		return rc;
  	}
  
