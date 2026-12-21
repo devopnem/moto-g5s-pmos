@@ -1,18 +1,14 @@
 From 2cce4ddbbbd3fefbc0dfef6788dfa35f0dc97bee Mon Sep 17 00:00:00 2001
 From: Devon Openheim <devopenm@proton.me>
 Date: Fri, 11 Dec 2026 06:15:07 +0100
-Subject: [PATCH 3/3] arm64: dts: qcom: msm8937: Add ADSP remoteproc and APR
- nodes
+Subject: [PATCH] arm64: dts: qcom: msm8937: Add ADSP remoteproc and APR nodes
 
-Add the LPASS/ADSP PAS remoteproc (remoteproc@c200000) with its
-SMD edge and APR services (q6core, q6afe/q6afecc, q6asm and
-q6adm) modelled on MSM8953. The q6afe dais node intentionally
-has no MI2S dai@* children at the SoC level; boards add those
-along with their sound-card wiring.
+Add the ADSP/LPASS remoteproc node with its SMD edge and APR
+services to msm8937.dtsi.
 
-Keep the node status = "disabled" at the SoC level for boards
-to enable alongside adsp_mem and board-specific MI2S/sound-card
-wiring.
+Use qcom,msm8937-adsp-pil falling back to qcom,msm8953-adsp-pil so
+the existing qcom_q6v5_pas match entry is reused without a separate
+driver patch.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
@@ -38,8 +34,8 @@ index 7de6447de..3ad4cef11 100644
  		};
 +
 +		lpass: remoteproc@c200000 {
-+			compatible = "qcom,msm8937-adsp-pil";
-+			reg = <0x0c200000 0x100>;
++			compatible = "qcom,msm8937-adsp-pil", "qcom,msm8953-adsp-pil";
++			reg = <0x0c200000 0x4040>;
 +
 +			interrupts-extended = <&intc GIC_SPI 293 IRQ_TYPE_EDGE_RISING>,
 +					      <&adsp_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
@@ -52,7 +48,7 @@ index 7de6447de..3ad4cef11 100644
 +			clocks = <&rpmcc RPM_SMD_XO_CLK_SRC>;
 +			clock-names = "xo";
 +
-+			power-domains = <&rpmpd MSM8937_VDDCX>;
++			power-domains = <&rpmpd RPMPD_VDDCX>;
 +			power-domain-names = "cx";
 +
 +			memory-region = <&adsp_mem>;

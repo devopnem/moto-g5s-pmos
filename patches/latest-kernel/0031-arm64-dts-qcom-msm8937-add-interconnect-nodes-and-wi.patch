@@ -1,73 +1,246 @@
-From c388fa2f63dfddc71ef7739d2575120df01b2b7c Mon Sep 17 00:00:00 2001
+From 9de5e6d283d4253c0d30022f43eb7d51d0edcfa5 Mon Sep 17 00:00:00 2001
 From: Devon Openheim <devopenm@proton.me>
-Date: Sun, 13 Dec 2026 15:06:25 +0100
-Subject: [PATCH 31/31] arm64: dts: qcom: msm8937: add interconnect nodes and
- wire MDP5 bandwidth
+Date: Mon, 14 Dec 2026 18:21:00 +0100
+Subject: [PATCH] arm64: dts: qcom: msm8937: add interconnect nodes and wire
+ consumers
+
+Add the MSM8937 BIMC, PCNOC, and SNOC (including snoc_mm) interconnect
+provider nodes with #interconnect-cells = <2> and RPM tag support, and
+wire the interconnect paths for CPU0-7, MDSS, GPU, SDHC1/2, and the
+BLSP1/2 UART, I2C, and SPI controllers.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- arch/arm64/boot/dts/qcom/msm8937.dtsi | 27 +++++++++++++++++++++++++++
- 1 file changed, 27 insertions(+)
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 77 +++++++++++++++++++++++++++
+ 1 file changed, 77 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-index fcb44159a..71b5838dd 100644
+index fcb44159a..e5361f7d4 100644
 --- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
 +++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-@@ -6,6 +6,7 @@
+@@ -6,6 +6,8 @@
  #include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
  #include <dt-bindings/clock/qcom,gcc-msm8917.h>
  #include <dt-bindings/clock/qcom,rpmcc.h>
 +#include <dt-bindings/interconnect/qcom,msm8937.h>
++#include <dt-bindings/interconnect/qcom,rpm-icc.h>
  #include <dt-bindings/interrupt-controller/arm-gic.h>
  #include <dt-bindings/power/qcom-rpmpd.h>
  #include <dt-bindings/soc/qcom,apr.h>
-@@ -798,6 +799,12 @@ rng@e3000 {
+@@ -44,5 +46,7 @@ cpu0: cpu@0 {
+ 			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 
+@@ -64,5 +68,7 @@ cpu1: cpu@1 {
+ 			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -77,5 +83,7 @@ cpu2: cpu@2 {
+ 			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -90,5 +98,7 @@ cpu3: cpu@3 {
+ 			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
+ 		};
+@@ -104,5 +114,7 @@ cpu4: cpu@100 {
+ 			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 
+ 			l2_1: l2-cache {
+@@ -124,5 +136,7 @@ cpu5: cpu@101 {
+ 			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -137,5 +151,7 @@ cpu6: cpu@102 {
+ 			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -150,5 +166,7 @@ cpu7: cpu@103 {
+ 			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
++			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -798,6 +816,12 @@ rng@e3000 {
  			clock-names = "core";
  		};
  
 +		bimc: interconnect@400000 {
 +			compatible = "qcom,msm8937-bimc";
-+			reg = <0x00400000 0x62000>;
-+			#interconnect-cells = <1>;
++			reg = <0x00400000 0x5a000>;
++			#interconnect-cells = <2>;
 +		};
 +
  		tsens: thermal-sensor@4a9000 {
  			compatible = "qcom,msm8937-tsens", "qcom,tsens-v1";
  			reg = <0x004a9000 0x1000>,
-@@ -839,6 +846,23 @@ restart@4ab000 {
+@@ -839,6 +863,23 @@ restart@4ab000 {
  			reg = <0x004ab000 0x4>;
  		};
  
 +		pcnoc: interconnect@500000 {
 +			compatible = "qcom,msm8937-pcnoc";
-+			reg = <0x00500000 0x14000>;
-+			#interconnect-cells = <1>;
++			reg = <0x00500000 0x13080>;
++			#interconnect-cells = <2>;
 +		};
 +
 +		snoc: interconnect@580000 {
 +			compatible = "qcom,msm8937-snoc";
-+			reg = <0x00580000 0x17000>;
-+			#interconnect-cells = <1>;
++			reg = <0x00580000 0x16080>;
++			#interconnect-cells = <2>;
 +
 +			snoc_mm: interconnect-snoc {
 +				compatible = "qcom,msm8937-snoc-mm";
-+				#interconnect-cells = <1>;
++				#interconnect-cells = <2>;
 +			};
 +		};
 +
  		tlmm: pinctrl@1000000 {
  			compatible = "qcom,msm8917-pinctrl";
  			reg = <0x01000000 0x300000>;
-@@ -1243,6 +1267,9 @@ mdp: display-controller@1a01000 {
+@@ -1215,6 +1256,12 @@ mdss: display-subsystem@1a00000 {
+ 				      "vsync";
+ 			resets = <&gcc GCC_MDSS_BCR>;
+ 			interrupts = <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH>;
++			interconnects = <&snoc_mm MAS_MDP RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_DISP_SS_CFG RPM_ACTIVE_TAG>;
++			interconnect-names = "mdp0-mem",
++					     "cpu-cfg";
  
- 				iommus = <&apps_iommu 0x15>;
+ 			interrupt-controller;
+ 			#interrupt-cells = <1>;
+@@ -1461,6 +1508,10 @@ gpu: gpu@1c00000 {
+ 				      "alwayson";
+ 			operating-points-v2 = <&gpu_opp_table>;
+ 			power-domains = <&gcc OXILI_GX_GDSC>;
++			interconnects = <&bimc MAS_OXILI RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_GPU_CFG RPM_ACTIVE_TAG>;
  
-+				interconnects = <&snoc_mm MAS_MDP &bimc SLV_EBI>;
-+				interconnect-names = "mdp0-mem";
-+
- 				ports {
- 					#address-cells = <1>;
- 					#size-cells = <0>;
+ 			iommus = <&adreno_smmu 0>;
+ 
+@@ -1692,6 +1743,12 @@ sdhc_1: mmc@7824900 {
+ 			pinctrl-names = "default",
+ 					"sleep";
+ 			power-domains = <&rpmpd RPMPD_VDDCX>;
++			interconnects = <&pcnoc MAS_SDCC_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_SDCC_1 RPM_ACTIVE_TAG>;
++			interconnect-names = "sdhc-ddr",
++					     "cpu-sdhc";
+ 			mmc-hs200-1_8v;
+ 			mmc-hs400-1_8v;
+ 			mmc-ddr-1_8v;
+@@ -1722,6 +1779,12 @@ sdhc_2: mmc@7864900 {
+ 			pinctrl-names = "default",
+ 					"sleep";
+ 			power-domains = <&rpmpd RPMPD_VDDCX>;
++			interconnects = <&pcnoc MAS_SDCC_2 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>,
++					<&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
++					 &pcnoc SLV_SDCC_2 RPM_ACTIVE_TAG>;
++			interconnect-names = "sdhc-ddr",
++					     "cpu-sdhc";
+ 			bus-width = <4>;
+ 			status = "disabled";
+ 		};
+@@ -1755,6 +1818,8 @@ blsp1_uart2: serial@78b0000 {
+ 			pinctrl-1 = <&blsp1_uart2_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			status = "disabled";
+ 		};
+ 
+@@ -1773,6 +1838,8 @@ blsp1_i2c2: i2c@78b6000 {
+ 			pinctrl-1 = <&blsp1_i2c2_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
+@@ -1794,6 +1861,8 @@ blsp1_i2c3: i2c@78b7000 {
+ 			pinctrl-1 = <&blsp1_i2c3_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
+@@ -1815,6 +1884,8 @@ blsp1_spi3: spi@78b7000 {
+ 			pinctrl-1 = <&blsp1_spi3_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
+@@ -1836,6 +1907,8 @@ blsp1_i2c4: i2c@78b8000 {
+ 			pinctrl-1 = <&blsp1_i2c4_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_1 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
+@@ -1870,6 +1943,8 @@ blsp2_i2c1: i2c@7af5000 {
+ 			pinctrl-1 = <&blsp2_i2c1_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_2 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
+@@ -1891,6 +1966,8 @@ blsp2_spi2: spi@7af6000 {
+ 			pinctrl-1 = <&blsp2_spi2_sleep>;
+ 			pinctrl-names = "default",
+ 					"sleep";
++			interconnects = <&pcnoc MAS_BLSP_2 RPM_ALWAYS_TAG
++					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+ 			#address-cells = <1>;
+ 			#size-cells = <0>;
+ 			status = "disabled";
 -- 
 2.56.1
 
