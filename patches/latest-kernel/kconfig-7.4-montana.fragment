@@ -96,3 +96,6 @@ CONFIG_INTERCONNECT_QCOM_SMD_RPM=y
 # --- Fingerprint Sensor (FPC1020 TEE shim + QSEE version probe) ---
 CONFIG_FPC_TEE=m
 CONFIG_QCOM_QSEECOM=y
+
+# --- Hardware RNG (allows e3000.rng to bind and gcc-msm8917 sync_state) ---
+CONFIG_HW_RANDOM_QCOM=m
