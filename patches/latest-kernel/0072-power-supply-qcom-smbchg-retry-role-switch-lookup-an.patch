@@ -1,0 +1,64 @@
+From 26839fabf6b4e92521a79b5dd733261e7bdd1814 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Tue, 22 Dec 2026 15:44:16 +0100
+Subject: [PATCH 72/73] power: supply: qcom-smbchg: retry role switch lookup
+ and handle usbin-uv
+
+Always retry usb_role_switch_get() every 500ms while role_sw is NULL, not
+only when an OTG host cable is present, so USB device mode attaches even
+when qcom-smbchg probes before the USB controller registers its role
+switch.
+
+Also wire usbin-uv to smbchg_handle_usb_source_detect() so unplugging
+USB reliably triggers role re-evaluation and drops the role to
+USB_ROLE_NONE.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/power/supply/qcom-smbchg.c | 9 ++++-----
+ 1 file changed, 4 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/power/supply/qcom-smbchg.c b/drivers/power/supply/qcom-smbchg.c
+index b81a99e28..750f68fbd 100644
+--- a/drivers/power/supply/qcom-smbchg.c
++++ b/drivers/power/supply/qcom-smbchg.c
+@@ -875,7 +875,7 @@ static const unsigned int smbchg_extcon_cable[] = {
+ 	EXTCON_CHG_USB_DCP, EXTCON_CHG_USB_CDP, EXTCON_NONE,
+ };
+ 
+-static bool smbchg_check_role_switch(struct smbchg_chip *chip, bool otg_present)
++static bool smbchg_check_role_switch(struct smbchg_chip *chip)
+ {
+ 	if (chip->role_sw)
+ 		return true;
+@@ -892,8 +892,7 @@ static bool smbchg_check_role_switch(struct smbchg_chip *chip, bool otg_present)
+ 	}
+ 
+ 	chip->role_sw = NULL;
+-	if (otg_present)
+-		schedule_delayed_work(&chip->detect_work, msecs_to_jiffies(2000));
++	schedule_delayed_work(&chip->detect_work, msecs_to_jiffies(500));
+ 
+ 	return false;
+ }
+@@ -907,7 +906,7 @@ static void smbchg_detect_work(struct work_struct *work)
+ 	bool otg_present = smbchg_otg_is_present(chip);
+ 	enum power_supply_usb_type usb_type;
+ 	enum usb_role usb_role = USB_ROLE_NONE;
+-	bool has_role_sw = smbchg_check_role_switch(chip, otg_present);
++	bool has_role_sw = smbchg_check_role_switch(chip);
+ 	int ret;
+ 
+ 	dev_dbg(chip->dev, "USB %spresent\n", usb_present ? "" : "not ");
+@@ -1162,7 +1161,7 @@ const struct smbchg_irq smbchg_irqs[] = {
+ 	{ "batt-low", NULL },
+ 	{ "batt-missing", smbchg_handle_batt_presence },
+ 	{ "batt-term-missing", NULL },
+-	{ "usbin-uv", NULL },
++	{ "usbin-uv", smbchg_handle_usb_source_detect },
+ 	{ "usbin-ov", NULL },
+ 	{ "usbin-src-det", smbchg_handle_usb_source_detect },
+ 	{ "usbid-change", smbchg_handle_usbid_change },
+-- 
+2.56.1
+
