@@ -1,0 +1,280 @@
+From 78fb060aead796ec9e1e4382ba0406b0f7a08e22 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Tue, 22 Dec 2026 07:48:34 +0100
+Subject: [PATCH 68/69] arm64: dts: qcom: msm8937: add PSCI OSI CPU and cluster
+ idle states
+
+Replace the flat per-CPU cpu-idle-states bindings with PSCI OSI power
+domains and domain-idle-states for both clusters on MSM8937, using the
+downstream PSCI parameters and latency/residency timings (CPU SPC
+0x40000003, cluster GDHS 0x41000043, cluster L2 PC 0x41000053).
+
+Map cluster0 (cpu0-3, 512 KB L2, 768-1094 MHz) to cluster_0_pd with
+pwr idle states and cluster1 (cpu4-7, 1 MB L2, 960-1401 MHz) to
+cluster_1_pd with perf idle states. Omit force-psci-domains since it
+is unused in Linux 7.4.0.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 136 +++++++++++++++++++++++---
+ 1 file changed, 120 insertions(+), 16 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index 183d9612f..4caa6db04 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -43,12 +43,13 @@ cpu0: cpu@0 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+-			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+ 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
++			power-domains = <&cpu_pd0>;
++			power-domain-names = "psci";
+ 
+ 			l2_0: l2-cache {
+ 				compatible = "cache";
+@@ -64,12 +65,13 @@ cpu1: cpu@1 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+-			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+ 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
++			power-domains = <&cpu_pd1>;
++			power-domain-names = "psci";
+ 		};
+ 
+ 		cpu2: cpu@2 {
+@@ -78,12 +80,13 @@ cpu2: cpu@2 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+-			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+ 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
++			power-domains = <&cpu_pd2>;
++			power-domain-names = "psci";
+ 		};
+ 
+ 		cpu3: cpu@3 {
+@@ -92,12 +95,13 @@ cpu3: cpu@3 {
+ 			device_type = "cpu";
+ 			enable-method = "psci";
+ 			clocks = <&apcs0>;
+-			cpu-idle-states = <&PWR_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c0>;
+ 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+ 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			next-level-cache = <&l2_0>;
+ 			#cooling-cells = <2>;
++			power-domains = <&cpu_pd3>;
++			power-domain-names = "psci";
+ 		};
+ 
+ 		cpu4: cpu@100 {
+@@ -107,11 +111,12 @@ cpu4: cpu@100 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+-			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+ 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
++			power-domains = <&cpu_pd4>;
++			power-domain-names = "psci";
+ 
+ 			l2_1: l2-cache {
+ 				compatible = "cache";
+@@ -128,11 +133,12 @@ cpu5: cpu@101 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+-			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+ 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
++			power-domains = <&cpu_pd5>;
++			power-domain-names = "psci";
+ 		};
+ 
+ 		cpu6: cpu@102 {
+@@ -142,11 +148,12 @@ cpu6: cpu@102 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+-			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+ 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
++			power-domains = <&cpu_pd6>;
++			power-domain-names = "psci";
+ 		};
+ 
+ 		cpu7: cpu@103 {
+@@ -156,11 +163,12 @@ cpu7: cpu@103 {
+ 			next-level-cache = <&l2_1>;
+ 			enable-method = "psci";
+ 			clocks = <&apcs1>;
+-			cpu-idle-states = <&PERF_CPU_SPC>;
+ 			operating-points-v2 = <&cpu_opp_table_c1>;
+ 			interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+ 					 &bimc SLV_EBI RPM_ACTIVE_TAG>;
+ 			#cooling-cells = <2>;
++			power-domains = <&cpu_pd7>;
++			power-domain-names = "psci";
+ 		};
+ 
+ 		cpu-map {
+@@ -203,24 +211,60 @@ core3 {
+ 			};
+ 		};
+ 
++		domain-idle-states {
++			pwr_cluster_sleep_0: cluster-sleep-0-0 {
++				compatible = "domain-idle-state";
++				arm,psci-suspend-param = <0x41000043>;
++				entry-latency-us = <380>;
++				exit-latency-us = <337>;
++				min-residency-us = <5664>;
++			};
++
++			pwr_cluster_sleep_1: cluster-sleep-0-1 {
++				compatible = "domain-idle-state";
++				arm,psci-suspend-param = <0x41000053>;
++				entry-latency-us = <565>;
++				exit-latency-us = <415>;
++				min-residency-us = <6647>;
++			};
++
++			perf_cluster_sleep_0: cluster-sleep-1-0 {
++				compatible = "domain-idle-state";
++				arm,psci-suspend-param = <0x41000043>;
++				entry-latency-us = <360>;
++				exit-latency-us = <267>;
++				min-residency-us = <4179>;
++			};
++
++			perf_cluster_sleep_1: cluster-sleep-1-1 {
++				compatible = "domain-idle-state";
++				arm,psci-suspend-param = <0x41000053>;
++				entry-latency-us = <574>;
++				exit-latency-us = <305>;
++				min-residency-us = <5893>;
++			};
++		};
++
+ 		idle-states {
+ 			entry-method = "psci";
+ 
+-			PWR_CPU_SPC: pwr-spc {
++			pwr_cpu_sleep_0: cpu-sleep-0-0 {
+ 				compatible = "arm,idle-state";
++				idle-state-name = "pwr-power-collapse";
+ 				arm,psci-suspend-param = <0x40000003>;
+-				entry-latency-us = <130>;
+-				exit-latency-us = <150>;
+-				min-residency-us = <2000>;
++				entry-latency-us = <179>;
++				exit-latency-us = <221>;
++				min-residency-us = <1581>;
+ 				local-timer-stop;
+ 			};
+ 
+-			PERF_CPU_SPC: perf-spc {
++			perf_cpu_sleep_0: cpu-sleep-1-0 {
+ 				compatible = "arm,idle-state";
++				idle-state-name = "perf-power-collapse";
+ 				arm,psci-suspend-param = <0x40000003>;
+-				entry-latency-us = <130>;
+-				exit-latency-us = <150>;
+-				min-residency-us = <2000>;
++				entry-latency-us = <136>;
++				exit-latency-us = <190>;
++				min-residency-us = <2941>;
+ 				local-timer-stop;
+ 			};
+ 		};
+@@ -383,6 +427,66 @@ pmu {
+ 	psci {
+ 		compatible = "arm,psci-1.0";
+ 		method = "smc";
++
++		cpu_pd0: power-domain-cpu0 {
++			#power-domain-cells = <0>;
++			power-domains = <&cluster_0_pd>;
++			domain-idle-states = <&pwr_cpu_sleep_0>;
++		};
++
++		cpu_pd1: power-domain-cpu1 {
++			#power-domain-cells = <0>;
++			power-domains = <&cluster_0_pd>;
++			domain-idle-states = <&pwr_cpu_sleep_0>;
++		};
++
++		cpu_pd2: power-domain-cpu2 {
++			#power-domain-cells = <0>;
++			power-domains = <&cluster_0_pd>;
++			domain-idle-states = <&pwr_cpu_sleep_0>;
++		};
++
++		cpu_pd3: power-domain-cpu3 {
++			#power-domain-cells = <0>;
++			power-domains = <&cluster_0_pd>;
++			domain-idle-states = <&pwr_cpu_sleep_0>;
++		};
++
++		cpu_pd4: power-domain-cpu4 {
++			#power-domain-cells = <0>;
++			power-domains = <&cluster_1_pd>;
++			domain-idle-states = <&perf_cpu_sleep_0>;
++		};
++
++		cpu_pd5: power-domain-cpu5 {
++			#power-domain-cells = <0>;
++			power-domains = <&cluster_1_pd>;
++			domain-idle-states = <&perf_cpu_sleep_0>;
++		};
++
++		cpu_pd6: power-domain-cpu6 {
++			#power-domain-cells = <0>;
++			power-domains = <&cluster_1_pd>;
++			domain-idle-states = <&perf_cpu_sleep_0>;
++		};
++
++		cpu_pd7: power-domain-cpu7 {
++			#power-domain-cells = <0>;
++			power-domains = <&cluster_1_pd>;
++			domain-idle-states = <&perf_cpu_sleep_0>;
++		};
++
++		cluster_0_pd: power-domain-cluster0 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&pwr_cluster_sleep_0>,
++					     <&pwr_cluster_sleep_1>;
++		};
++
++		cluster_1_pd: power-domain-cluster1 {
++			#power-domain-cells = <0>;
++			domain-idle-states = <&perf_cluster_sleep_0>,
++					     <&perf_cluster_sleep_1>;
++		};
+ 	};
+ 
+ 	rpm: remoteproc {
+-- 
+2.56.1
+

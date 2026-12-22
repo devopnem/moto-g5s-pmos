@@ -1,0 +1,46 @@
+From c1efab3f200ce49387c7faccbcdf55f3a1cf001e Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Tue, 22 Dec 2026 07:48:34 +0100
+Subject: [PATCH 69/69] rpmsg: qcom_smd: disable wakeup capability before
+ unregistering edge children
+
+Call device_set_wakeup_capable(&edge->dev, false) alongside
+dev_pm_clear_wake_irq(&edge->dev) before device_for_each_child() in
+qcom_smd_unregister_edge() and in the unregister_dev error path of
+qcom_smd_register_edge().
+
+This prevents qcom_smd_remove_device() from double-unregistering the
+wakeupN child device and triggering a klist_del NULL dereference on
+remoteproc stop.
+
+device_register(&edge->dev) already runs before qcom_smd_parse_edge()
+sets wakeup capability and wake IRQ.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/rpmsg/qcom_smd.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/rpmsg/qcom_smd.c b/drivers/rpmsg/qcom_smd.c
+index f9b755f91..a7361fec2 100644
+--- a/drivers/rpmsg/qcom_smd.c
++++ b/drivers/rpmsg/qcom_smd.c
+@@ -1535,6 +1535,7 @@ struct qcom_smd_edge *qcom_smd_register_edge(struct device *parent,
+ 
+ unregister_dev:
+ 	dev_pm_clear_wake_irq(&edge->dev);
++	device_set_wakeup_capable(&edge->dev, false);
+ 	if (!IS_ERR_OR_NULL(edge->mbox_chan))
+ 		mbox_free_channel(edge->mbox_chan);
+ 
+@@ -1559,6 +1560,7 @@ void qcom_smd_unregister_edge(struct qcom_smd_edge *edge)
+ 	int ret;
+ 
+ 	dev_pm_clear_wake_irq(&edge->dev);
++	device_set_wakeup_capable(&edge->dev, false);
+ 	disable_irq(edge->irq);
+ 	cancel_work_sync(&edge->scan_work);
+ 	cancel_work_sync(&edge->state_work);
+-- 
+2.56.1
+
