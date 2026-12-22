@@ -16,7 +16,7 @@ topology registration to proceed.
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
  drivers/cpuidle/cpuidle-psci-domain.c | 2 +-
- drivers/firmware/psci/psci.c          | 5 +++--
+ drivers/firmware/arm/psci/psci.c      | 5 +++--
  2 files changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/cpuidle/cpuidle-psci-domain.c b/drivers/cpuidle/cpuidle-psci-domain.c
@@ -32,10 +32,10 @@ index eed9ad946..1d2ffa61e 100644
  		/* let's try to enable OSI. */
  		ret = psci_set_osi_mode(true);
  		if (ret)
-diff --git a/drivers/firmware/psci/psci.c b/drivers/firmware/psci/psci.c
+diff --git a/drivers/firmware/arm/psci/psci.c b/drivers/firmware/arm/psci/psci.c
 index e73bae6cb..52dc215f1 100644
---- a/drivers/firmware/psci/psci.c
-+++ b/drivers/firmware/psci/psci.c
+--- a/drivers/firmware/arm/psci/psci.c
++++ b/drivers/firmware/arm/psci/psci.c
 @@ -791,8 +791,9 @@ static int __init psci_1_0_init(const struct device_node *np)
  	if (psci_has_osi_support()) {
  		pr_info("OSI mode supported.\n");
