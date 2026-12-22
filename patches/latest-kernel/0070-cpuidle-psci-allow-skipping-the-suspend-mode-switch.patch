@@ -1,0 +1,53 @@
+From 888b7c6d9ddcb912f3c2448740567c94bcc27e5f Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Tue, 22 Dec 2026 11:58:07 +0100
+Subject: [PATCH 70/71] cpuidle: psci: allow skipping the suspend mode switch
+
+Some Qualcomm firmware (such as MSM8937) advertises PSCI OSI support
+but rejects PSCI_1_0_FN_SET_SUSPEND_MODE calls with -1, causing
+psci-cpuidle-domain probe to abort with -EOPNOTSUPP and preventing the
+CPU and cluster PM domains from registering.
+
+Skip calling psci_set_osi_mode() in both psci_1_0_init() and
+psci_cpuidle_domain_probe() when the /psci DT node has the
+skip-suspend-mode-switch property, allowing OSI-mode CPU PM domain
+topology registration to proceed.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/cpuidle/cpuidle-psci-domain.c | 2 +-
+ drivers/firmware/psci/psci.c          | 5 +++--
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/cpuidle/cpuidle-psci-domain.c b/drivers/cpuidle/cpuidle-psci-domain.c
+index eed9ad946..1d2ffa61e 100644
+--- a/drivers/cpuidle/cpuidle-psci-domain.c
++++ b/drivers/cpuidle/cpuidle-psci-domain.c
+@@ -159,7 +159,7 @@ static int psci_cpuidle_domain_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		goto remove_pd;
+ 
+-	if (use_osi) {
++	if (use_osi && !of_property_read_bool(np, "skip-suspend-mode-switch")) {
+ 		/* let's try to enable OSI. */
+ 		ret = psci_set_osi_mode(true);
+ 		if (ret)
+diff --git a/drivers/firmware/psci/psci.c b/drivers/firmware/psci/psci.c
+index e73bae6cb..52dc215f1 100644
+--- a/drivers/firmware/psci/psci.c
++++ b/drivers/firmware/psci/psci.c
+@@ -791,8 +791,9 @@ static int __init psci_1_0_init(const struct device_node *np)
+ 	if (psci_has_osi_support()) {
+ 		pr_info("OSI mode supported.\n");
+ 
+-		/* Default to PC mode. */
+-		psci_set_osi_mode(false);
++		/* Default to PC mode unless DT asks to skip the switch. */
++		if (!of_property_read_bool(np, "skip-suspend-mode-switch"))
++			psci_set_osi_mode(false);
+ 	}
+ 
+ 	return 0;
+-- 
+2.56.1
+
