@@ -1,0 +1,75 @@
+From 23b6d91e2c32b00757f7b3240d7af37fd2320441 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Wed, 23 Dec 2026 12:10:28 +0100
+Subject: [PATCH 74/75] usb: chipidea: msm: gate core and iface clocks during
+ system suspend
+
+Gate iface_clk and core_clk during suspend_late and re-enable them in
+resume_early so the parent controller clocks drop during s2idle while
+staying enabled for all child ci_hdrc suspend and resume register
+accesses.
+
+Because ci_suspend puts the child controller in low-power mode before
+suspend_late runs, ci_irq_handler returns early without MMIO access
+if an interrupt arrives before device IRQs are suspended.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/usb/chipidea/ci_hdrc_msm.c | 34 ++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/drivers/usb/chipidea/ci_hdrc_msm.c b/drivers/usb/chipidea/ci_hdrc_msm.c
+index cec8474..0d92d34 100644
+--- a/drivers/usb/chipidea/ci_hdrc_msm.c
++++ b/drivers/usb/chipidea/ci_hdrc_msm.c
+@@ -284,6 +284,39 @@ static void ci_hdrc_msm_remove(struct platform_device *pdev)
+ 	clk_disable_unprepare(ci->core_clk);
+ }
+ 
++static int ci_hdrc_msm_suspend_late(struct device *dev)
++{
++	struct ci_hdrc_msm *ci = dev_get_drvdata(dev);
++
++	clk_disable_unprepare(ci->iface_clk);
++	clk_disable_unprepare(ci->core_clk);
++
++	return 0;
++}
++
++static int ci_hdrc_msm_resume_early(struct device *dev)
++{
++	struct ci_hdrc_msm *ci = dev_get_drvdata(dev);
++	int ret;
++
++	ret = clk_prepare_enable(ci->core_clk);
++	if (ret)
++		return ret;
++
++	ret = clk_prepare_enable(ci->iface_clk);
++	if (ret) {
++		clk_disable_unprepare(ci->core_clk);
++		return ret;
++	}
++
++	return 0;
++}
++
++static const struct dev_pm_ops ci_hdrc_msm_pm_ops = {
++	LATE_SYSTEM_SLEEP_PM_OPS(ci_hdrc_msm_suspend_late,
++				 ci_hdrc_msm_resume_early)
++};
++
+ static const struct of_device_id msm_ci_dt_match[] = {
+ 	{ .compatible = "qcom,ci-hdrc", },
+ 	{ }
+@@ -296,6 +329,7 @@ static struct platform_driver ci_hdrc_msm_driver = {
+ 	.driver = {
+ 		.name = "msm_hsusb",
+ 		.of_match_table = msm_ci_dt_match,
++		.pm = pm_sleep_ptr(&ci_hdrc_msm_pm_ops),
+ 	},
+ };
+ 
+-- 
+2.56.1
+
