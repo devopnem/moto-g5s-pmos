@@ -27,17 +27,16 @@ Signed-off-by: Devon Openheim <devopenm@proton.me>
  create mode 100644 drivers/gpu/drm/panel/panel-renesas-r63350.c
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index d08106ed7..dff9a7a19 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -8650,6 +8650,7 @@ DRM DRIVER FOR RENESAS R63350 PANELS
+@@ -8722,6 +8722,7 @@ DRM DRIVER FOR RENESAS R63350 PANELS
  M:	Devon Openheim <devopenm@proton.me>
  S:	Maintained
  F:	Documentation/devicetree/bindings/display/panel/renesas,r63350.yaml
 +F:	drivers/gpu/drm/panel/panel-renesas-r63350.c
  
- DRM DRIVER FOR SAMSUNG DB7430 PANELS
- M:	Linus Walleij <linusw@kernel.org>
+ DRM DRIVER FOR SAMSUNG AMS644VK04 PANEL
+ M:	Ishu Brar <patches@brar.si>
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
 index 7a520b4..78aa991 100644
 --- a/drivers/gpu/drm/panel/Kconfig

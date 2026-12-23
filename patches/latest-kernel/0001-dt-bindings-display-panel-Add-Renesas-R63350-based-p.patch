@@ -96,10 +96,9 @@ index 000000000..aedcf3620
 +        };
 +    };
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 2f49dfb82..2c38ad8dc 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -8656,6 +8656,11 @@ S:	Maintained
+@@ -8718,6 +8718,11 @@ S:	Maintained
  F:	Documentation/devicetree/bindings/display/panel/raydium,rm69220.yaml
  F:	drivers/gpu/drm/panel/panel-raydium-rm69220.c
  
@@ -108,9 +107,8 @@ index 2f49dfb82..2c38ad8dc 100644
 +S:	Maintained
 +F:	Documentation/devicetree/bindings/display/panel/renesas,r63350.yaml
 +
- DRM DRIVER FOR SAMSUNG DB7430 PANELS
- M:	Linus Walleij <linusw@kernel.org>
+ DRM DRIVER FOR SAMSUNG AMS644VK04 PANEL
+ M:	Ishu Brar <patches@brar.si>
  S:	Maintained
 -- 
 2.56.1
-
