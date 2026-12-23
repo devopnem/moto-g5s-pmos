@@ -201,14 +201,18 @@ jobs:
           from pathlib import Path
           path = Path.home() / "pmbootstrap/pmb/core/apk_package.py"
           text = path.read_text()
-          old = """            if key in ret:
-                raise RuntimeError(f"Key {key} specified twice in block: {ret}")"""
-          new = """            if key in ret:
-                if key == "provides":
-                    if line[2:]:
-                        ret[key] = f"{ret[key]} {line[2:]}" if ret[key] else line[2:]
-                    continue
-                raise RuntimeError(f"Key {key} specified twice in block: {ret}")"""
+          old = (
+              "            if key in ret:\n"
+              '                raise RuntimeError(f"Key {key} specified twice in block: {ret}")\n'
+          )
+          new = (
+              "            if key in ret:\n"
+              '                if key == "provides":\n'
+              "                    if line[2:]:\n"
+              '                        ret[key] = f"{ret[key]} {line[2:]}" if ret[key] else line[2:]\n'
+              "                    continue\n"
+              '                raise RuntimeError(f"Key {key} specified twice in block: {ret}")\n'
+          )
           assert old in text, "expected duplicate-key block not found in apk_package.py"
           path.write_text(text.replace(old, new, 1))
           print(f"Patched {path} to merge duplicate provides lines")
