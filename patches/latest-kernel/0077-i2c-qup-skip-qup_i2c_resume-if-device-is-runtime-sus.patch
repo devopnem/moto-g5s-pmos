@@ -1,0 +1,36 @@
+From fe922f44198847ae2c7d1de461ec3628a9af6256 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Thu, 24 Dec 2026 08:49:25 +0100
+Subject: [PATCH] i2c: qup: skip qup_i2c_resume if device is runtime suspended
+
+Commit 331dcf421c34 ("i2c: qup: skip qup_i2c_suspend if the device is
+already runtime suspended") left qup_i2c_resume() unconditionally calling
+qup_i2c_pm_resume_runtime(), which re-enables the QUP clocks on every
+system resume even when the controller stayed runtime suspended.
+
+Add the symmetric pm_runtime_suspended() guard to qup_i2c_resume() so
+runtime-suspended controllers remain gated across s2idle cycles.
+
+Fixes: 331dcf421c34 ("i2c: qup: skip qup_i2c_suspend if the device is already runtime suspended")
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ drivers/i2c/busses/i2c-qup.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/i2c/busses/i2c-qup.c b/drivers/i2c/busses/i2c-qup.c
+index 2004c3a..d24e716 100644
+--- a/drivers/i2c/busses/i2c-qup.c
++++ b/drivers/i2c/busses/i2c-qup.c
+@@ -1998,6 +1998,9 @@ static int qup_i2c_resume(struct device *device)
+ {
+ 	int ret;
+ 
++	if (pm_runtime_suspended(device))
++		return 0;
++
+ 	ret = qup_i2c_pm_resume_runtime(device);
+ 	if (ret)
+ 		return ret;
+-- 
+2.56.1
+

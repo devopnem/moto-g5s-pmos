@@ -1,6 +1,6 @@
-From 16432a73760904a42324967b4a4f42f002f0823d Mon Sep 17 00:00:00 2001
+From a69bbed8e80030ad35bdb0d7bada325324e6915b Mon Sep 17 00:00:00 2001
 From: Devon Openheim <devopenm@proton.me>
-Date: Wed, 23 Dec 2026 16:08:57 +0100
+Date: Thu, 24 Dec 2026 08:49:25 +0100
 Subject: [PATCH] ASoC: qcom: qdsp6: q6asm: fall back to PCM V2 on older ADSP
  firmware
 
@@ -18,9 +18,9 @@ ADSP_ASM_API_VERSION_V2.
 
 Select PCM V2 when the version query fails, when the ADSP core version is
 older than 2.8, or when api_version is zero, while keeping V4 and V5 for
-newer ADSP firmware. Log the reported ASM version at probe time, and fall
-back to PCM V2 if the firmware rejects V4/V5 with -EINVAL when opening a
-linear PCM stream.
+newer ADSP firmware. Log the reported ASM version at debug level at probe
+time, and fall back to PCM V2 if the firmware rejects V4/V5 with -EINVAL
+when opening a linear PCM stream.
 
 Fixes: f29b683543cc ("ASoC: qcom: q6asm: fix 24-bit PCM level via media format V4/V5")
 Signed-off-by: Devon Openheim <devopenm@proton.me>
@@ -29,7 +29,7 @@ Signed-off-by: Devon Openheim <devopenm@proton.me>
  1 file changed, 127 insertions(+), 28 deletions(-)
 
 diff --git a/sound/soc/qcom/qdsp6/q6asm.c b/sound/soc/qcom/qdsp6/q6asm.c
-index ee1930e..2890955 100644
+index ee1930e..94bd902 100644
 --- a/sound/soc/qcom/qdsp6/q6asm.c
 +++ b/sound/soc/qcom/qdsp6/q6asm.c
 @@ -308,10 +308,17 @@ struct audio_port_data {
@@ -115,8 +115,8 @@ index ee1930e..2890955 100644
  	rc = q6asm_ac_send_cmd_sync(ac, pkt);
 +	if (rc == -EINVAL && format == FORMAT_LINEAR_PCM &&
 +	    q6asm_pcm_fmt_version(ac) != Q6ASM_PCM_FMT_V2) {
-+		dev_info(ac->dev, "PCM fmt %s rejected on write, falling back to V2\n",
-+			 q6asm_pcm_fmt_name(q6asm_pcm_fmt_version(ac)));
++		dev_dbg(ac->dev, "PCM fmt %s rejected on write, falling back to V2\n",
++			q6asm_pcm_fmt_name(q6asm_pcm_fmt_version(ac)));
 +		WRITE_ONCE(ac->q6asm->pcm_fmt, Q6ASM_PCM_FMT_V2);
 +		open->dec_fmt_id = ASM_MEDIA_FMT_MULTI_CHANNEL_PCM_V2;
 +		rc = q6asm_ac_send_cmd_sync(ac, pkt);
@@ -286,8 +286,8 @@ index ee1930e..2890955 100644
 +	rc = q6asm_ac_send_cmd_sync(ac, pkt);
 +	if (rc == -EINVAL && format == FORMAT_LINEAR_PCM &&
 +	    q6asm_pcm_fmt_version(ac) != Q6ASM_PCM_FMT_V2) {
-+		dev_info(ac->dev, "PCM fmt %s rejected on read, falling back to V2\n",
-+			 q6asm_pcm_fmt_name(q6asm_pcm_fmt_version(ac)));
++		dev_dbg(ac->dev, "PCM fmt %s rejected on read, falling back to V2\n",
++			q6asm_pcm_fmt_name(q6asm_pcm_fmt_version(ac)));
 +		WRITE_ONCE(ac->q6asm->pcm_fmt, Q6ASM_PCM_FMT_V2);
 +		open->enc_cfg_id = ASM_MEDIA_FMT_MULTI_CHANNEL_PCM_V2;
 +		rc = q6asm_ac_send_cmd_sync(ac, pkt);
@@ -318,9 +318,9 @@ index ee1930e..2890955 100644
 +	else
 +		q6asm->pcm_fmt = Q6ASM_PCM_FMT_V4;
 +
-+	dev_info(dev, "ASM version: api=%u branch=%u (ret=%d adsp=%d), pcm_fmt=%s\n",
-+		 q6asm->ainfo.api_version, q6asm->ainfo.api_branch_version,
-+		 ret, adsp_ver, q6asm_pcm_fmt_name(q6asm->pcm_fmt));
++	dev_dbg(dev, "ASM version: api=%u branch=%u (ret=%d adsp=%d), pcm_fmt=%s\n",
++		q6asm->ainfo.api_version, q6asm->ainfo.api_branch_version,
++		ret, adsp_ver, q6asm_pcm_fmt_name(q6asm->pcm_fmt));
  
  	q6asm->dev = dev;
  	q6asm->adev = adev;

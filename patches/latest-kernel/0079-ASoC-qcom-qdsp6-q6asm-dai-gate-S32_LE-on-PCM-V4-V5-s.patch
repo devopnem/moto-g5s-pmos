@@ -1,0 +1,85 @@
+From e57346dd64ec6312626e5ed27ab3086a6edaf8df Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Thu, 24 Dec 2026 08:49:25 +0100
+Subject: [PATCH] ASoC: qcom: qdsp6: q6asm-dai: gate S32_LE on PCM V4/V5
+ support
+
+On older ADSP firmware that only supports PCM media format V2, 32-bit
+playback streams are rejected when opening the stream. Export
+q6asm_pcm_supports_s32() from q6asm so q6asm-dai can mask off
+SNDRV_PCM_FMTBIT_S32_LE from runtime->hw.formats during playback open
+when V2 is active.
+
+Also reject 32-bit playback in q6asm_dai_prepare() if a fallback to V2
+occurred after the stream was opened.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ sound/soc/qcom/qdsp6/q6asm-dai.c |  9 +++++++++
+ sound/soc/qcom/qdsp6/q6asm.c     | 12 ++++++++++++
+ sound/soc/qcom/qdsp6/q6asm.h     |  1 +
+ 3 files changed, 22 insertions(+)
+
+diff --git a/sound/soc/qcom/qdsp6/q6asm-dai.c b/sound/soc/qcom/qdsp6/q6asm-dai.c
+index 57cbce2..b983791 100644
+--- a/sound/soc/qcom/qdsp6/q6asm-dai.c
++++ b/sound/soc/qcom/qdsp6/q6asm-dai.c
+@@ -249,6 +249,13 @@ static int q6asm_dai_prepare(struct snd_soc_component *component,
+ 	/* ALSA resets appl_ptr for every prepare, including xrun recovery. */
+ 	prtd->queue_ptr = 0;
+ 
++	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK &&
++	    prtd->bits_per_sample == 32 &&
++	    !q6asm_pcm_supports_s32(prtd->audio_client)) {
++		dev_dbg(dev, "%s: S32_LE unsupported with PCM V2\n", __func__);
++		return -EINVAL;
++	}
++
+ 	ret = q6asm_map_memory_regions(substream->stream, prtd->audio_client,
+ 				       prtd->phys,
+ 				       (prtd->pcm_size / prtd->periods),
+@@ -448,6 +455,8 @@ static int q6asm_dai_open(struct snd_soc_component *component,
+ 
+ 	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+ 		snd_soc_set_runtime_hwparams(substream, &q6asm_dai_hardware_playback);
++		if (!q6asm_pcm_supports_s32(prtd->audio_client))
++			runtime->hw.formats &= ~SNDRV_PCM_FMTBIT_S32_LE;
+ 		runtime->dma_bytes = q6asm_dai_hardware_playback.buffer_bytes_max;
+ 	} else {
+ 		snd_soc_set_runtime_hwparams(substream, &q6asm_dai_hardware_capture);
+diff --git a/sound/soc/qcom/qdsp6/q6asm.c b/sound/soc/qcom/qdsp6/q6asm.c
+index 94bd902..04dc047 100644
+--- a/sound/soc/qcom/qdsp6/q6asm.c
++++ b/sound/soc/qcom/qdsp6/q6asm.c
+@@ -987,6 +987,18 @@ static enum q6asm_pcm_fmt_ver q6asm_pcm_fmt_version(struct audio_client *ac)
+ 	return READ_ONCE(ac->q6asm->pcm_fmt);
+ }
+ 
++/**
++ * q6asm_pcm_supports_s32() - Check whether ADSP supports 32-bit PCM
++ * @ac: audio client
++ *
++ * Return: true when using PCM media format V4 or V5, false when using V2.
++ */
++bool q6asm_pcm_supports_s32(struct audio_client *ac)
++{
++	return q6asm_pcm_fmt_version(ac) != Q6ASM_PCM_FMT_V2;
++}
++EXPORT_SYMBOL_GPL(q6asm_pcm_supports_s32);
++
+ static u32 q6asm_pcm_fmt_id(enum q6asm_pcm_fmt_ver fmt_ver)
+ {
+ 	switch (fmt_ver) {
+diff --git a/sound/soc/qcom/qdsp6/q6asm.h b/sound/soc/qcom/qdsp6/q6asm.h
+index 2d969db..5d53d9f 100644
+--- a/sound/soc/qcom/qdsp6/q6asm.h
++++ b/sound/soc/qcom/qdsp6/q6asm.h
+@@ -151,4 +151,5 @@ int q6asm_map_memory_regions(unsigned int dir,
+ 			     size_t period_sz, unsigned int periods);
+ int q6asm_unmap_memory_regions(unsigned int dir, struct audio_client *ac);
+ int q6asm_get_hw_pointer(struct audio_client *ac, unsigned int dir);
++bool q6asm_pcm_supports_s32(struct audio_client *ac);
+ #endif /* __Q6_ASM_H__ */
+-- 
+2.56.1
+
