@@ -1,0 +1,60 @@
+From d70295479ddd42e5c61e47b06fc36c0fc11fd231 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Thu, 24 Dec 2026 15:28:26 +0000
+Subject: [PATCH] dt-bindings: i2c: qcom,i2c-cci: Document MSM8937
+
+Qualcomm MSM8937 uses the CCI v1.5 controller compatible with
+qcom,msm8974-cci. Document the qcom,msm8937-cci compatible string
+with qcom,msm8974-cci as fallback.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ .../devicetree/bindings/i2c/qcom,i2c-cci.yaml  | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml b/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml
+index 1e8def25e..614ed8255 100644
+--- a/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml
++++ b/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml
+@@ -24,6 +24,11 @@ properties:
+               - qcom,msm8916-cci
+           - const: qcom,msm8226-cci # CCI v1
+ 
++      - items:
++          - enum:
++              - qcom,msm8937-cci
++          - const: qcom,msm8974-cci # CCI v1.5
++
+       - items:
+           - enum:
+               - qcom,glymur-cci
+@@ -115,9 +120,15 @@ allOf:
+       properties:
+         compatible:
+           oneOf:
+-            - contains:
+-                enum:
+-                  - qcom,msm8974-cci
++            - allOf:
++                - contains:
++                    enum:
++                      - qcom,msm8974-cci
++
++                - not:
++                    contains:
++                      enum:
++                        - qcom,msm8937-cci
+ 
+             - const: qcom,msm8226-cci
+     then:
+@@ -159,6 +170,7 @@ allOf:
+             - contains:
+                 enum:
+                   - qcom,msm8916-cci
++                  - qcom,msm8937-cci
+                   - qcom,msm8953-cci
+ 
+             - const: qcom,msm8996-cci
+-- 
+2.56.1
+

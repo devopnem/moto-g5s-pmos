@@ -1,0 +1,182 @@
+From 45a122776f1c19020b9a39c842da55bef2dafb05 Mon Sep 17 00:00:00 2001
+From: Devon Openheim <devopenm@proton.me>
+Date: Thu, 24 Dec 2026 16:39:53 +0100
+Subject: [PATCH] arm64: dts: qcom: msm8937-motorola-montana: Enable
+ cameras
+
+Enable CAMSS and CCI on Motorola Moto G5S (montana) and
+describe the rear Samsung S5K3P3SX (CCI0 0x2d, CSIPHY0,
+4 lanes) and front candidate OV5675 (CCI0 0x10, CSIPHY1,
+2 lanes) sensors, including the shared camera regulators
+from the stock DTB. Out-of-tree bringup patch for
+moto-g5s-pmos; the SoC CAMSS/CCI nodes are upstreamable
+separately.
+
+Signed-off-by: Devon Openheim <devopenm@proton.me>
+---
+ .../dts/qcom/msm8937-motorola-montana.dts     | 135 ++++++++++++++++++
+ 1 file changed, 135 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+index ac875db06..d02deb69e 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
++++ b/arch/arm64/boot/dts/qcom/msm8937-motorola-montana.dts
+@@ -93,6 +93,29 @@ vdda_touch_vreg: regulator-vdda-touch {
+ 		enable-active-high;
+ 	};
+ 
++	/*
++	 * Both rear (camera@0) and front (camera@1) share GPIO 39 (VANA) and
++	 * GPIO 27 (VIO, fed by pm8937_l6) per stock Lineage Montana DTB.
++	 */
++	vreg_cam_vana: regulator-cam-vana {
++		compatible = "regulator-fixed";
++		regulator-name = "vreg_cam_vana";
++		regulator-min-microvolt = <2800000>;
++		regulator-max-microvolt = <2800000>;
++		gpio = <&tlmm 39 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
++	vreg_cam_vio: regulator-cam-vio {
++		compatible = "regulator-fixed";
++		regulator-name = "vreg_cam_vio";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
++		vin-supply = <&pm8937_l6>;
++		gpio = <&tlmm 27 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
+ 	vdd_fpc_vreg: regulator-vdd-fpc {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "vdd_fpc";
+@@ -238,6 +261,104 @@ nfc@28 {
+ 	};
+ };
+ 
++&camss {
++	vdda-supply = <&pm8937_l2>;
++	status = "okay";
++
++	ports {
++		port@0 {
++			reg = <0>;
++
++			csiphy0_ep: endpoint {
++				data-lanes = <0 1 2 3>;
++				remote-endpoint = <&rear_cam_ep>;
++			};
++		};
++
++		port@1 {
++			reg = <1>;
++
++			csiphy1_ep: endpoint {
++				data-lanes = <0 1>;
++				remote-endpoint = <&front_cam_ep>;
++			};
++		};
++	};
++};
++
++&cci {
++	pinctrl-0 = <&cci0_default>;
++	pinctrl-names = "default";
++	status = "okay";
++};
++
++&cci_i2c0 {
++	/*
++	 * Front camera candidate (stock camera@1: MCLK2/GPIO28,
++	 * reset GPIO40, CSIPHY1, CCI0 0x10)
++	 */
++	camera-sensor@10 {
++		compatible = "ovti,ov5675";
++		reg = <0x10>;
++
++		clocks = <&gcc GCC_CAMSS_MCLK2_CLK>;
++		assigned-clocks = <&gcc GCC_CAMSS_MCLK2_CLK>;
++		assigned-clock-rates = <19200000>;
++
++		pinctrl-0 = <&cam_sensor_front_default>, <&camss_mclk2_default>;
++		pinctrl-names = "default";
++
++		reset-gpios = <&tlmm 40 GPIO_ACTIVE_LOW>;
++
++		avdd-supply = <&vreg_cam_vana>;
++		dvdd-supply = <&pm8937_l23>;
++		dovdd-supply = <&vreg_cam_vio>;
++
++		orientation = <0>;
++		rotation = <270>;
++
++		port {
++			front_cam_ep: endpoint {
++				data-lanes = <1 2>;
++				link-frequencies = /bits/ 64 <450000000>;
++				remote-endpoint = <&csiphy1_ep>;
++			};
++		};
++	};
++
++	/*
++	 * Rear camera (confirmed stock camera@0: Samsung S5K3P3SX,
++	 * MCLK0/GPIO26, reset GPIO35, CSIPHY0, CCI0 0x2d)
++	 */
++	camera-sensor@2d {
++		compatible = "samsung,s5k3p3sx";
++		reg = <0x2d>;
++
++		clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
++		clock-frequency = <24000000>;
++
++		pinctrl-0 = <&cam_sensor_rear_default>, <&camss_mclk0_default>;
++		pinctrl-names = "default";
++
++		reset-gpios = <&tlmm 35 GPIO_ACTIVE_LOW>;
++
++		avdd-supply = <&vreg_cam_vana>;
++		dvdd-supply = <&pm8937_l23>;
++		vio-supply = <&vreg_cam_vio>;
++		aux-supply = <&pm8937_l17>;
++
++		orientation = <1>;
++		rotation = <90>;
++
++		port {
++			rear_cam_ep: endpoint {
++				data-lanes = <0 1 2 3>;
++				remote-endpoint = <&csiphy0_ep>;
++			};
++		};
++	};
++};
++
+ &gpu {
+ 	status = "okay";
+ };
+@@ -665,6 +786,20 @@ fpc_ldo_default: fpc-ldo-default-state {
+ 		bias-disable;
+ 	};
+ 
++	cam_sensor_front_default: cam-sensor-front-default-state {
++		pins = "gpio40";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	cam_sensor_rear_default: cam-sensor-rear-default-state {
++		pins = "gpio27", "gpio35", "gpio39";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
+ 	cs35l35_irq_default: cs35l35-irq-default-state {
+ 		pins = "gpio45";
+ 		function = "gpio";
+-- 
+2.56.1
+
