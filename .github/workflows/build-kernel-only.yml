@@ -197,26 +197,6 @@ jobs:
         run: |
           git clone --depth 1 https://gitlab.nura.eco/nura/pmaports.git ~/pmaports
           git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git ~/pmbootstrap
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path.home() / "pmbootstrap/pmb/core/apk_package.py"
-          text = path.read_text()
-          old = (
-              "            if key in ret:\n"
-              '                raise RuntimeError(f"Key {key} specified twice in block: {ret}")\n'
-          )
-          new = (
-              "            if key in ret:\n"
-              '                if key == "provides":\n'
-              "                    if line[2:]:\n"
-              '                        ret[key] = f"{ret[key]} {line[2:]}" if ret[key] else line[2:]\n'
-              "                    continue\n"
-              '                raise RuntimeError(f"Key {key} specified twice in block: {ret}")\n'
-          )
-          assert old in text, "expected duplicate-key block not found in apk_package.py"
-          path.write_text(text.replace(old, new, 1))
-          print(f"Patched {path} to merge duplicate provides lines")
-          PY
           sudo ln -s ~/pmbootstrap/pmbootstrap.py /usr/local/bin/pmbootstrap
           pmbootstrap --version
           echo "pmaports_sha=$(git -C ~/pmaports rev-parse HEAD)" >> "$GITHUB_OUTPUT"
